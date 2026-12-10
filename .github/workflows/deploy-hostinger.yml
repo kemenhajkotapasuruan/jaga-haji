@@ -25,25 +25,29 @@ jobs:
             APP_DIR="${{ secrets.HOSTINGER_APP_PATH }}"
             cd "$APP_DIR"
 
-            # Deteksi binary PHP 8.1 / 8.2 di Hostinger
-            PHP_BIN=$(which php82 2>/dev/null || which php81 2>/dev/null || which php)
+            # Deteksi binary PHP 8.3 / 8.2 / 8.1 di Hostinger
+            PHP_BIN=$(which php83 2>/dev/null || which php82 2>/dev/null || which php81 2>/dev/null || which php)
             echo "Menggunakan PHP: $PHP_BIN ($($PHP_BIN -v | head -n 1))"
 
             # Tarik kode terbaru dari GitHub (tidak menyentuh .env, database, & storage/)
             git fetch origin main
             git reset --hard origin/main
 
-            # Pasang/perbarui vendor hanya jika composer.lock ada & composer tersedia
+            # Pasang/perbarui vendor dengan --no-scripts agar aman jika proc_open dinonaktifkan di Hostinger
             if command -v composer >/dev/null 2>&1; then
-              $PHP_BIN "$(which composer)" install --no-dev --optimize-autoloader --no-interaction
+              $PHP_BIN "$(which composer)" install --no-dev --optimize-autoloader --no-interaction --no-scripts
             fi
+
+            # Jalankan post-install Laravel & Filament langsung via PHP (tanpa proc_open)
+            $PHP_BIN artisan package:discover --ansi
+            $PHP_BIN artisan filament:upgrade || true
 
             # Jalankan migrasi baru (aman, tidak menghapus data lama)
             $PHP_BIN artisan migrate --force
 
-            # Pastikan storage link & direktori cache siap
-            mkdir -p storage/app/imports/raw storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
-            $PHP_BIN artisan storage:link 2>/dev/null || true
+            # Pastikan storage link & direktori cache siap (pakai ln -sfn karena PHP symlink() dinonaktifkan di Hostinger)
+            mkdir -p storage/app/public storage/app/imports/raw storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
+            ln -sfn "$APP_DIR/storage/app/public" "$APP_DIR/public/storage"
 
             # Bersihkan & bangun ulang cache performa (tanpa route:cache agar aman untuk subfolder)
             $PHP_BIN artisan route:clear || true

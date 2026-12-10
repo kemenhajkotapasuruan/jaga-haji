@@ -561,17 +561,25 @@ class PilgrimEnrollmentResource extends Resource
             ->filters([
                 Tables\Filters\SelectFilter::make('hajj_season_id')
                     ->label('Musim Haji')
-                    ->options(HajjSeason::orderByDesc('hijri_year')->pluck('name', 'id'))
+                    ->options(fn () => HajjSeason::orderByDesc('hijri_year')->pluck('name', 'id'))
                     ->default(fn () => HajjSeason::active()?->id),
                 Tables\Filters\SelectFilter::make('district')
                     ->label('Kecamatan')
-                    ->options(District::orderBy('name')->pluck('name', 'id'))
-                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
-                        ? $query->whereHas('pilgrim', fn (Builder $p) => $p->where('district_id', $data['value']))
-                        : $query),
+                    ->options(fn () => District::orderBy('name')->pluck('name', 'id'))
+                    ->multiple()
+                    ->searchable()
+                    ->query(function (Builder $query, array $data): Builder {
+                        $values = array_values(array_filter($data['values'] ?? [], fn ($v) => filled($v)));
+
+                        return $values !== []
+                            ? $query->whereHas('pilgrim', fn (Builder $p) => $p->whereIn('district_id', $values))
+                            : $query;
+                    }),
                 Tables\Filters\SelectFilter::make('kbihu_id')
                     ->label('KBIHU')
-                    ->options(Kbihu::orderBy('name')->pluck('name', 'id')),
+                    ->options(fn () => Kbihu::orderBy('name')->pluck('name', 'id'))
+                    ->multiple()
+                    ->searchable(),
                 Tables\Filters\SelectFilter::make('repayment_stage')
                     ->label('Tahap Pelunasan')
                     ->options([
@@ -585,7 +593,8 @@ class PilgrimEnrollmentResource extends Resource
                         'PENGGABUNGAN_MAHRAM' => 'Penggabungan Mahram',
                         'PENDAMPING_LANSIA' => 'Pendamping Lansia',
                         'GAGAL_SISTEM' => 'Gagal Sistem',
-                    ]),
+                    ])
+                    ->multiple(),
                 Tables\Filters\SelectFilter::make('mutation_status')
                     ->label('Status Mutasi')
                     ->options([
@@ -593,7 +602,8 @@ class PilgrimEnrollmentResource extends Resource
                         'MUTASI_KELUAR_SELESAI' => 'Mutasi Keluar (Selesai)',
                         'MUTASI_MASUK_PROSES' => 'Mutasi Masuk (Proses)',
                         'MUTASI_MASUK_SELESAI' => 'Mutasi Masuk (Selesai)',
-                    ]),
+                    ])
+                    ->multiple(),
                 Tables\Filters\SelectFilter::make('departure_status')
                     ->label('Status Keberangkatan')
                     ->options([
@@ -603,7 +613,8 @@ class PilgrimEnrollmentResource extends Resource
                         'WAFAT' => 'Wafat',
                         'MUTASI_KELUAR' => 'Mutasi Keluar',
                         'BELUM_KONFIRMASI' => 'Belum Konfirmasi',
-                    ]),
+                    ])
+                    ->multiple(),
                 Tables\Filters\SelectFilter::make('payment_status')
                     ->label('Status Pelunasan')
                     ->options([
@@ -632,23 +643,26 @@ class PilgrimEnrollmentResource extends Resource
                         'TIDAK_MEMENUHI' => 'Tidak Memenuhi Syarat',
                         'BELUM_PERIKSA' => 'Belum Periksa',
                     ])
+                    ->multiple()
                     ->query(function (Builder $query, array $data): Builder {
-                        $value = $data['value'] ?? null;
-                        if (blank($value)) {
+                        $values = array_values(array_filter($data['values'] ?? [], fn ($v) => filled($v)));
+                        if ($values === []) {
                             return $query;
                         }
-                        if ($value === 'BELUM_PERIKSA') {
-                            return $query->where(fn (Builder $sub) => $sub
-                                ->whereDoesntHave('healthRecord')
-                                ->orWhereHas('healthRecord', fn (Builder $h) => $h->where('istithaah_status', 'BELUM_PERIKSA'))
-                            );
-                        }
+                        $includesBelum = in_array('BELUM_PERIKSA', $values, true);
 
-                        return $query->whereHas('healthRecord', fn (Builder $h) => $h->where('istithaah_status', $value));
+                        return $query->where(function (Builder $sub) use ($values, $includesBelum) {
+                            $sub->whereHas('healthRecord', fn (Builder $h) => $h->whereIn('istithaah_status', $values));
+                            if ($includesBelum) {
+                                $sub->orWhereDoesntHave('healthRecord');
+                            }
+                        });
                     }),
                 Tables\Filters\SelectFilter::make('operationalTags')
                     ->label('Tag Operasional')
-                    ->relationship('operationalTags', 'name'),
+                    ->relationship('operationalTags', 'name')
+                    ->multiple()
+                    ->preload(),
                 Tables\Filters\SelectFilter::make('verification')
                     ->label('Verifikasi Paspor/Visa')
                     ->options([
@@ -657,19 +671,20 @@ class PilgrimEnrollmentResource extends Resource
                         'TOLAK' => 'Tolak',
                         'BELUM_PASPOR' => 'Belum Paspor',
                     ])
+                    ->multiple()
                     ->query(function (Builder $query, array $data): Builder {
-                        $value = $data['value'] ?? null;
-                        if (blank($value)) {
+                        $values = array_values(array_filter($data['values'] ?? [], fn ($v) => filled($v)));
+                        if ($values === []) {
                             return $query;
                         }
-                        if ($value === 'BELUM_PASPOR') {
-                            return $query->where(fn (Builder $sub) => $sub
-                                ->whereDoesntHave('document')
-                                ->orWhereHas('document', fn (Builder $d) => $d->where('verification_status', 'BELUM_PASPOR'))
-                            );
-                        }
+                        $includesBelum = in_array('BELUM_PASPOR', $values, true);
 
-                        return $query->whereHas('document', fn (Builder $d) => $d->where('verification_status', $value));
+                        return $query->where(function (Builder $sub) use ($values, $includesBelum) {
+                            $sub->whereHas('document', fn (Builder $d) => $d->whereIn('verification_status', $values));
+                            if ($includesBelum) {
+                                $sub->orWhereDoesntHave('document');
+                            }
+                        });
                     }),
             ])
             ->actions([

@@ -10,6 +10,7 @@ use App\Filament\Resources\PilgrimResource\RelationManagers\FilesRelationManager
 use App\Models\District;
 use App\Models\FamilyGroup;
 use App\Models\HajjSeason;
+use App\Models\Kbihu;
 use App\Models\Pilgrim;
 use App\Models\Subdistrict;
 use Filament\Forms;
@@ -470,10 +471,31 @@ class PilgrimResource extends Resource
                         'PENGGABUNGAN_MAHRAM' => 'Penggabungan Mahram',
                         'PENDAMPING_LANSIA' => 'Pendamping Lansia',
                     ])
-                    ->query(fn (Builder $query, array $data) => $data['value']
-                        ? $query->whereHas('enrollments', fn (Builder $q) => $q->where('quota_category', $data['value']))
-                        : $query),
-                Tables\Filters\SelectFilter::make('district_id')->label('Kecamatan')->options(fn () => District::orderBy('name')->pluck('name', 'id')),
+                    ->multiple()
+                    ->query(function (Builder $query, array $data): Builder {
+                        $values = array_values(array_filter($data['values'] ?? [], fn ($v) => filled($v)));
+
+                        return $values !== []
+                            ? $query->whereHas('enrollments', fn (Builder $q) => $q->whereIn('quota_category', $values))
+                            : $query;
+                    }),
+                Tables\Filters\SelectFilter::make('district_id')
+                    ->label('Kecamatan')
+                    ->options(fn () => District::orderBy('name')->pluck('name', 'id'))
+                    ->multiple()
+                    ->searchable(),
+                Tables\Filters\SelectFilter::make('kbihu')
+                    ->label('KBIHU')
+                    ->options(fn () => Kbihu::orderBy('name')->pluck('name', 'id'))
+                    ->multiple()
+                    ->searchable()
+                    ->query(function (Builder $query, array $data): Builder {
+                        $values = array_values(array_filter($data['values'] ?? [], fn ($v) => filled($v)));
+
+                        return $values !== []
+                            ? $query->whereHas('enrollments', fn (Builder $q) => $q->whereIn('kbihu_id', $values))
+                            : $query;
+                    }),
                 Tables\Filters\TernaryFilter::make('nik_is_valid')->label('Validitas NIK'),
                 Tables\Filters\TernaryFilter::make('phone_is_valid')->label('Validitas HP/WA'),
             ])
