@@ -254,112 +254,102 @@ class MitigationEngineService
             }
         }
 
-        // MIT-THP1-01: Pelunasan & Input Dokumen Tahap I (Batas 10 Des 2026)
+        // MIT-THP1-01: Pelunasan Tahap I sesuai SE Musim Aktif
         if (
             $this->isRuleActive('MIT-THP1-01')
             && $isDeparting
             && $enrollment->repayment_stage === 'TAHAP_1'
             && ! $enrollment->is_system_failure
             && $season?->stage1_deadline
-            && (! $isPaid || ! $hasDocInput)
+            && ! $isPaid
         ) {
             $warnDays = $this->ruleThreshold('MIT-THP1-01', 7);
             $daysLeft = $today->diffInDays($season->stage1_deadline, false);
             if ($daysLeft <= $warnDays) {
-                $missing = [];
-                if (! $isPaid) {
-                    $missing[] = 'belum pelunasan BPIH';
-                }
-                if (! $hasDocInput) {
-                    $missing[] = 'dokumen paspor/verifikasi belum diinput';
-                }
                 $isOverdue = $daysLeft < 0;
+                $stage1DateFmt = $season->stage1_deadline->format('d/m/Y');
                 $statusTxt = $isOverdue
-                    ? 'MELEWATI batas Tahap I (' . $season->stage1_deadline->format('d/m/Y') . ', terlambat ' . abs($daysLeft) . ' hari)'
-                    : "tersisa {$daysLeft} hari menuju batas Tahap I (" . $season->stage1_deadline->format('d/m/Y') . ')';
+                    ? "MELEWATI batas Pelunasan Tahap I ({$stage1DateFmt}, terlambat " . abs($daysLeft) . ' hari)'
+                    : "tersisa {$daysLeft} hari menuju batas Pelunasan Tahap I ({$stage1DateFmt})";
 
                 $triggered['MIT-THP1-01'] = [
                     'category' => $this->getRules()->get('MIT-THP1-01')?->category ?? 'PELUNASAN',
                     'severity' => $isOverdue ? 'CRITICAL' : ($this->getRules()->get('MIT-THP1-01')?->severity ?? 'HIGH'),
                     'title' => $isOverdue
-                        ? 'Tahap I Terlewat — Cek Gagal Sistem / Eskalasi Tahap II'
-                        : 'Batas Pelunasan & Dokumen Tahap I Mendekat',
-                    'description' => 'Jamaah Data Awal Tahap I ' . implode(' & ', $missing) . "; {$statusTxt}. Jika terkendala gagal sistem BPS/Siskohat, tandai Gagal Sistem agar masuk kesempatan Tahap II.",
+                        ? 'Pelunasan Tahap I Terlewat — Cek Gagal Sistem / Eskalasi Tahap II'
+                        : 'Batas Pelunasan Tahap I Mendekat',
+                    'description' => "Jamaah berhak lunas Tahap I belum melunasi Bipih; {$statusTxt}. Jika terkendala gagal sistem BPS/Siskohat atau hambatan verifikasi, tandai Gagal Sistem agar masuk kesempatan Pelunasan Tahap II ({$season->stage2PeriodLabel()}).",
                 ];
             }
         }
 
-        // MIT-THP2-01: Input Dokumen Pelunasan Tahap II (Batas 20 Des 2026 — Cadangan, Penggabungan, Pendamping Lansia, Gagal Sistem)
+        // MIT-THP2-01: Batas Entri SISKOHAT Penggabungan & Pendampingan (Tahap II)
         if (
             $this->isRuleActive('MIT-THP2-01')
             && $enrollment->repayment_stage === 'TAHAP_2'
             && in_array($enrollment->departure_status, ['BERANGKAT', 'BELUM_KONFIRMASI'], true)
-            && $season?->stage2_doc_deadline
+            && $season?->passport_deadline
             && ! $hasDocInput
         ) {
             $warnDays = $this->ruleThreshold('MIT-THP2-01', 15);
-            $daysLeft = $today->diffInDays($season->stage2_doc_deadline, false);
+            $daysLeft = $today->diffInDays($season->passport_deadline, false);
             if ($daysLeft <= $warnDays) {
                 $isOverdue = $daysLeft < 0;
                 $reasonLabel = str_replace('_', ' ', (string) ($enrollment->stage2_reason ?: $enrollment->quota_category));
+                $pasporDateFmt = $season->passport_deadline->format('d/m/Y');
                 $statusTxt = $isOverdue
-                    ? 'MELEWATI batas input dokumen Tahap II (' . $season->stage2_doc_deadline->format('d/m/Y') . ')'
-                    : "tersisa {$daysLeft} hari menuju batas input dokumen Tahap II (" . $season->stage2_doc_deadline->format('d/m/Y') . ')';
+                    ? "MELEWATI batas pengumpulan paspor ({$pasporDateFmt})"
+                    : "tersisa {$daysLeft} hari menuju batas pengumpulan paspor ({$pasporDateFmt})";
 
                 $triggered['MIT-THP2-01'] = [
                     'category' => $this->getRules()->get('MIT-THP2-01')?->category ?? 'DOKUMEN_VISA',
                     'severity' => $isOverdue ? 'CRITICAL' : ($this->getRules()->get('MIT-THP2-01')?->severity ?? 'HIGH'),
-                    'title' => 'Input Dokumen Pelunasan Tahap II Belum Lengkap',
+                    'title' => 'Dokumen Paspor Jamaah Tahap II Belum Lengkap',
                     'description' => "Jamaah Tahap II ({$reasonLabel}) belum menyelesaikan input dokumen paspor/verifikasi; {$statusTxt}.",
                 ];
             }
         }
 
-        // MIT-SIS-01: Jamaah Gagal Sistem Tahap I — Wajib Kawal di Tahap II
+        // MIT-SIS-01: Jamaah Gagal Pelunasan Tahap I — Wajib Kawal di Tahap II
         if (
             $this->isRuleActive('MIT-SIS-01')
             && $enrollment->is_system_failure
             && $isDeparting
-            && (! $isPaid || ! $isDocComplete)
+            && ! $isPaid
         ) {
             $note = $enrollment->system_failure_note ? " Catatan: {$enrollment->system_failure_note}." : '';
+            $stage2Range = $season ? $season->stage2PeriodLabel() : 'jadwal Tahap II';
             $triggered['MIT-SIS-01'] = $this->ruleMeta(
                 'MIT-SIS-01', 'PELUNASAN', 'HIGH',
-                'Gagal Sistem Tahap I — Kawal Pelunasan Tahap II',
-                "Jamaah mengalami gagal sistem pada Tahap I dan mendapat kesempatan Pelunasan Tahap II (batas dokumen 20 Des 2026, batas mutlak 31 Des 2026).{$note}"
+                'Gagal Pelunasan Tahap I — Kawal Pelunasan Tahap II',
+                "Jamaah mengalami kegagalan pelunasan pada Tahap I dan mendapat kesempatan Pelunasan Tahap II ({$stage2Range}).{$note}"
             );
         }
 
-        // MIT-DEAD-01: Batas Akhir Mutlak 31 Des 2026 (Pelunasan & Seluruh Dokumen Tahap I & II)
+        // MIT-DEAD-01: Batas Akhir Pelunasan Tahap II (Sesuai SE Musim Aktif)
         if (
             $this->isRuleActive('MIT-DEAD-01')
             && $isDeparting
             && $season?->final_deadline
-            && (! $isPaid || ! $isDocComplete)
+            && ! $isPaid
         ) {
             $warnDays = $this->ruleThreshold('MIT-DEAD-01', 10);
             $daysLeft = $today->diffInDays($season->final_deadline, false);
             if ($daysLeft <= $warnDays) {
-                $pending = [];
-                if (! $isPaid) {
-                    $pending[] = 'Pelunasan BPIH';
-                }
-                if (! $isDocComplete) {
-                    $pending[] = 'Verifikasi Paspor & BioVisa';
-                }
                 $isOverdue = $daysLeft < 0;
+                $finalLong = \App\Models\HajjSeason::formatDateLong($season->final_deadline);
                 $triggered['MIT-DEAD-01'] = [
                     'category' => 'PELUNASAN',
                     'severity' => 'CRITICAL',
                     'title' => $isOverdue
-                        ? 'MELEWATI Batas Mutlak 31 Desember 2026'
-                        : "Darurat H-{$daysLeft} Batas Mutlak 31 Desember 2026",
-                    'description' => 'Tahap ' . ($enrollment->repayment_stage === 'TAHAP_2' ? 'II' : 'I') . ' — belum tuntas: ' . implode(' & ', $pending) . '. Batas mutlak: ' . $season->final_deadline->format('d/m/Y') . '.',
+                        ? "MELEWATI Batas Akhir Pelunasan Tahap II ({$finalLong})"
+                        : "Darurat H-{$daysLeft} Batas Akhir Pelunasan Tahap II ({$finalLong})",
+                    'description' => 'Tahap ' . ($enrollment->repayment_stage === 'TAHAP_2' ? 'II' : 'I') . " — Pelunasan Bipih belum tuntas. Batas akhir pelunasan musim {$season->name}: " . $season->final_deadline->format('d/m/Y') . '.',
                 ];
             }
         }
 
-        // MIT-MUT-01: Deteksi Mutasi Keluar / Mutasi Masuk (Batas 10 Januari 2027)
+        // MIT-MUT-01: Deteksi Mutasi Keluar / Mutasi Masuk (Sesuai Jadwal Musim)
         if ($this->isRuleActive('MIT-MUT-01') && $pilgrim) {
             $activeMutation = PilgrimMutation::where('hajj_season_id', $enrollment->hajj_season_id)
                 ->where('no_porsi', $pilgrim->no_porsi)
@@ -397,7 +387,7 @@ class MitigationEngineService
             }
         }
 
-        // MIT-GAB-01: Deteksi Detail Penggabungan Mahram & Pendampingan Lansia
+        // MIT-GAB-01: Deteksi Detail Penggabungan Mahram & Pendampingan Lansia/Disabilitas
         if ($this->isRuleActive('MIT-GAB-01') && $pilgrim) {
             $merger = MahramMerger::where('hajj_season_id', $enrollment->hajj_season_id)
                 ->where('merged_no_porsi', $pilgrim->no_porsi)
@@ -415,8 +405,8 @@ class MitigationEngineService
                     if ($docDeadline && $daysLeft <= 15) {
                         $severity = $daysLeft < 0 ? 'CRITICAL' : 'HIGH';
                         $gabIssues[] = $daysLeft < 0
-                            ? 'MELEWATI batas dokumen Tahap II (' . $docDeadline->format('d/m/Y') . ')'
-                            : "sisa {$daysLeft} hari menuju batas dokumen Tahap II (" . $docDeadline->format('d/m/Y') . ')';
+                            ? 'MELEWATI batas entri SISKOHAT (' . $docDeadline->format('d/m/Y') . ')'
+                            : "sisa {$daysLeft} hari menuju batas entri SISKOHAT (" . $docDeadline->format('d/m/Y') . ')';
                     }
                 }
 
@@ -432,11 +422,14 @@ class MitigationEngineService
                     }
                 }
 
-                // Cek lintas Kab/Kota (mis. Porsi Awal dari Kab. Pasuruan / Kab. Malang / Pacitan)
+                // Cek lintas Kab/Kota / Provinsi (Kepmen 103/2026 wajib mutasi embarkasi pasca lunas)
                 $c1 = strtoupper(trim((string) $merger->primary_city));
                 $c2 = strtoupper(trim((string) $merger->merged_city));
                 if ($c1 !== '' && $c2 !== '' && $c1 !== $c2) {
-                    $gabIssues[] = "Penggabungan Lintas Daerah ({$merger->primary_city} ↔ {$merger->merged_city}) — koordinasikan mutasi/penerimaan sebelum 10 Jan 2027";
+                    $mutLimitTxt = $season?->mutation_deadline
+                        ? 'sebelum ' . \App\Models\HajjSeason::formatDateShort($season->mutation_deadline)
+                        : 'sesuai jadwal mutasi musim berjalan';
+                    $gabIssues[] = "Penggabungan Lintas Daerah ({$merger->primary_city} ↔ {$merger->merged_city}) — koordinasikan mutasi embarkasi {$mutLimitTxt}";
                     if ($severity === 'MEDIUM') {
                         $severity = 'HIGH';
                     }

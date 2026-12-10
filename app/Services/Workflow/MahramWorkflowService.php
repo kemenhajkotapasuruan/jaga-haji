@@ -226,7 +226,9 @@ class MahramWorkflowService
 
                 if ($merger->status === 'DISETUJUI') {
                     $updates['departure_status'] = 'BERANGKAT';
-                    $actions[] = 'Usulan DISETUJUI — porsi gabung aktif BERANGKAT & dibuka untuk Pelunasan Tahap II (dokumen s.d. 20 Des 2026, lunas mutlak 31 Des 2026).';
+                    $siskoh = $season->stage2_doc_deadline ? HajjSeason::formatDateShort($season->stage2_doc_deadline) : 'batas SE';
+                    $stage2 = $season->stage2PeriodLabel();
+                    $actions[] = "Usulan DISETUJUI — porsi gabung aktif BERANGKAT & dibuka untuk Pelunasan Tahap II (entri SISKOHAT maks. {$siskoh}, pelunasan {$stage2}).";
                 } elseif ($merger->status === 'DITOLAK') {
                     if (in_array($mergedEnrollment->quota_category, ['PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'], true)) {
                         $updates['departure_status'] = 'TUNDA';

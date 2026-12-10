@@ -287,10 +287,14 @@ class PilgrimEnrollmentResource extends Resource
                                 ->required(),
                             Forms\Components\Select::make('repayment_stage')
                                 ->label('Tahap Pelunasan')
-                                ->options([
-                                    'TAHAP_1' => 'Tahap I (Batas 10 Des 2026)',
-                                    'TAHAP_2' => 'Tahap II (Dokumen 20 Des, Mutlak 31 Des 2026)',
-                                ])
+                                ->options(function () {
+                                    $season = HajjSeason::active();
+
+                                    return [
+                                        'TAHAP_1' => 'Tahap I (' . ($season ? $season->stage1PeriodLabel() : 'Sesuai SE Musim') . ')',
+                                        'TAHAP_2' => 'Tahap II (' . ($season ? $season->stage2PeriodLabel() : 'Sesuai SE Musim') . ')',
+                                    ];
+                                })
                                 ->default('TAHAP_1')
                                 ->required()
                                 ->live(),
@@ -582,10 +586,14 @@ class PilgrimEnrollmentResource extends Resource
                     ->searchable(),
                 Tables\Filters\SelectFilter::make('repayment_stage')
                     ->label('Tahap Pelunasan')
-                    ->options([
-                        'TAHAP_1' => 'Tahap I (Data Awal — 10 Des)',
-                        'TAHAP_2' => 'Tahap II (Cadangan/Gabung/Gagal Sistem)',
-                    ]),
+                    ->options(function () {
+                        $season = HajjSeason::active();
+
+                        return [
+                            'TAHAP_1' => 'Tahap I (' . ($season ? $season->stage1PeriodLabel() : 'Sesuai SE') . ')',
+                            'TAHAP_2' => 'Tahap II (' . ($season ? $season->stage2PeriodLabel() : 'Cadangan/Gabung/Gagal Sistem') . ')',
+                        ];
+                    }),
                 Tables\Filters\SelectFilter::make('stage2_reason')
                     ->label('Kategori Tahap II')
                     ->options([
@@ -720,9 +728,10 @@ class PilgrimEnrollmentResource extends Resource
                             'system_failure_note' => $data['system_failure_note'],
                         ]);
                         app(MitigationEngineService::class)->evaluateEnrollment($record->fresh());
+                        $stage2Range = $record->hajjSeason?->stage2PeriodLabel() ?? 'jadwal Pelunasan Tahap II';
                         Notification::make()
                             ->title('Dipindahkan ke Kesempatan Pelunasan Tahap II')
-                            ->body("{$record->pilgrim->full_name} kini masuk daftar Tahap II (Gagal Sistem) dengan batas dokumen 20 Des & batas mutlak 31 Des 2026.")
+                            ->body("{$record->pilgrim->full_name} kini masuk daftar Pelunasan Tahap II (Gagal Sistem — jadwal {$stage2Range}).")
                             ->success()
                             ->send();
                     }),

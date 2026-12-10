@@ -259,9 +259,16 @@ class MahramMergerResource extends Resource
                     ->color('success')
                     ->visible(fn (MahramMerger $record) => $record->status === 'DIUSULKAN' && (auth()->user()?->canManageOperations() ?? false))
                     ->requiresConfirmation()
-                    ->modalDescription(fn (MahramMerger $record) => app(MahramWorkflowService::class)->isOutboundToOtherCity($record)
-                        ? 'Usulan penggabungan ke luar kota akan ditandai DISETUJUI sebagai arsip layanan dan TIDAK dimasukkan ke Data Monitoring maupun Data Jamaah Kota Pasuruan.'
-                        : 'Porsi Gabung/Pendamping akan otomatis diaktifkan pada Pelunasan Tahap II (dokumen s.d. 20 Des 2026, batas mutlak 31 Des 2026) dan disatukan dalam Kelompok Keluarga agar tetap 1 Kloter.')
+                    ->modalDescription(function (MahramMerger $record) {
+                        if (app(MahramWorkflowService::class)->isOutboundToOtherCity($record)) {
+                            return 'Usulan penggabungan ke luar kota akan ditandai DISETUJUI sebagai arsip layanan dan TIDAK dimasukkan ke Data Monitoring maupun Data Jamaah Kota Pasuruan.';
+                        }
+                        $season = $record->hajjSeason ?? \App\Models\HajjSeason::active();
+                        $siskoh = $season?->stage2_doc_deadline ? \App\Models\HajjSeason::formatDateShort($season->stage2_doc_deadline) : 'batas SE';
+                        $stage2 = $season ? $season->stage2PeriodLabel() : 'jadwal Tahap II';
+
+                        return "Porsi Gabung/Pendamping akan otomatis diaktifkan pada Pelunasan Tahap II (entri SISKOHAT maks. {$siskoh}, pelunasan {$stage2}) dan disatukan dalam Kelompok Keluarga agar tetap 1 Kloter.";
+                    })
                     ->action(function (MahramMerger $record) {
                         $record->update([
                             'status' => 'DISETUJUI',

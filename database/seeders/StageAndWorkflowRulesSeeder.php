@@ -16,73 +16,79 @@ class StageAndWorkflowRulesSeeder extends Seeder
 {
     public function run(): void
     {
-        // 1. Set 4 Tanggal Penting pada Musim Haji Aktif (1448 H / 2027 M)
-        $season = HajjSeason::where('gregorian_year', 2027)->first() ?? HajjSeason::active();
+        // 1. Set Jadwal Resmi Musim Haji 1448 H / 2027 M sesuai SE Dirjen Pelayanan Haji No. S-102/PL/2026
+        //    & Kepmen Haji dan Umrah RI No. 95, 97, dan 103 Tahun 2026
+        $season = HajjSeason::where('hijri_year', 1448)->where('gregorian_year', 2027)->first() ?? HajjSeason::active();
         if ($season) {
             $season->update([
+                'default_bpih_amount' => 58146279.00,
+                'regulation_ref' => 'SE Dirjen Pelayanan Haji No. S-102/PL/2026 (Kepmen No. 95, 97 & 103 Tahun 2026)',
+                'repayment_hours' => '08.00 – 15.00 WIB (Hari Kerja)',
                 'repayment_deadline' => '2026-12-10',
+                'stage1_start_date' => '2026-11-10',
                 'stage1_deadline' => '2026-12-10',
-                'stage2_doc_deadline' => '2026-12-20',
+                'stage2_doc_deadline' => '2026-12-14',
+                'stage2_start_date' => '2026-12-16',
                 'final_deadline' => '2026-12-31',
-                'mutation_deadline' => '2027-01-10',
-                'passport_deadline' => '2026-12-20',
+                'passport_regulation_ref' => 'Menyesuaikan jadwal Kanwil / SE Pengumpulan Paspor musim 1448H/2027M',
+                'mutation_regulation_ref' => 'Kepmen No. 103/2026 (mutasi lintas embarkasi pasca lunas) & jadwal SE Mutasi',
             ]);
         }
 
-        // 2. Seed 6 Aturan Mitigasi Dinamis Baru (Tahap I, Tahap II, Gagal Sistem, Batas Mutlak, Mutasi, Penggabungan)
+        // 2. Seed 6 Aturan Mitigasi Dinamis Baru (berlaku dinamis sesuai SE musim aktif)
         $newRules = [
             [
                 'rule_code' => 'MIT-THP1-01',
-                'name' => 'Batas Pelunasan & Input Dokumen Tahap I (10 Des 2026)',
+                'name' => 'Batas Pelunasan Tahap I (Sesuai SE Musim Aktif)',
                 'category' => 'PELUNASAN',
                 'severity' => 'HIGH',
                 'threshold_value' => 7,
-                'description' => 'Mendeteksi jamaah Data Awal Tahap I yang belum lunas atau dokumen belum diinput mendekati/melewati 10 Desember 2026.',
+                'description' => 'Mendeteksi jamaah berhak lunas Tahap I (Lunas Tunda, Urut Porsi, Prioritas Lansia) yang belum melunasi Bipih mendekati atau melewati batas akhir Tahap I pada SE musim berjalan.',
                 'is_active' => true,
             ],
             [
                 'rule_code' => 'MIT-THP2-01',
-                'name' => 'Batas Input Dokumen Pelunasan Tahap II (20 Des 2026)',
+                'name' => 'Batas Pengumpulan Paspor Tahap II (Sesuai Jadwal Musim)',
                 'category' => 'DOKUMEN_VISA',
                 'severity' => 'HIGH',
                 'threshold_value' => 15,
-                'description' => 'Mendeteksi jamaah Tahap II (Cadangan, Penggabungan Mahram, Pendamping Lansia, Gagal Sistem) yang dokumennya belum diinput menjelang 20 Desember 2026.',
+                'description' => 'Mendeteksi jamaah Tahap II (Cadangan, Penggabungan Mahram, Pendamping Lansia/Disabilitas, Gagal Sistem) yang dokumen paspornya belum diinput menjelang atau melewati batas pengumpulan paspor musim berjalan.',
                 'is_active' => true,
             ],
             [
                 'rule_code' => 'MIT-SIS-01',
-                'name' => 'Gagal Sistem Tahap I — Kawal Pelunasan Tahap II',
+                'name' => 'Gagal Pelunasan Tahap I — Kawal Pelunasan Tahap II',
                 'category' => 'PELUNASAN',
                 'severity' => 'HIGH',
                 'threshold_value' => null,
-                'description' => 'Memantau jamaah yang mengalami gagal sistem di Tahap I agar menyelesaikan pelunasan & dokumen pada kesempatan Tahap II.',
+                'description' => 'Memantau jamaah yang mengalami kegagalan pelunasan pada Tahap I agar menyelesaikan pelunasan Bipih pada jadwal Tahap II sesuai SE musim berjalan.',
                 'is_active' => true,
             ],
             [
                 'rule_code' => 'MIT-DEAD-01',
-                'name' => 'Batas Akhir Mutlak Pelunasan & Dokumen (31 Des 2026)',
+                'name' => 'Batas Akhir Pelunasan Tahap II (Sesuai SE Musim Aktif)',
                 'category' => 'PELUNASAN',
                 'severity' => 'CRITICAL',
                 'threshold_value' => 10,
-                'description' => 'Peringatan darurat untuk seluruh jamaah Tahap I & II yang belum tuntas pelunasan atau paspor/BioVisa menjelang batas mutlak 31 Desember 2026.',
+                'description' => 'Peringatan darurat untuk jamaah Tahap I & II yang belum tuntas pelunasan Bipih menjelang atau melewati batas akhir Pelunasan Tahap II pada SE musim berjalan.',
                 'is_active' => true,
             ],
             [
                 'rule_code' => 'MIT-MUT-01',
-                'name' => 'Pengawalan Mutasi Keluar / Masuk (Batas 10 Jan 2027)',
+                'name' => 'Pengawalan Mutasi Keluar / Masuk (Sesuai Jadwal Musim)',
                 'category' => 'KUALITAS_DATA',
                 'severity' => 'HIGH',
                 'threshold_value' => null,
-                'description' => 'Mendeteksi proses Mutasi Keluar/Masuk yang belum selesai menjelang batas 10 Januari 2027 atau masih menempel di Kloter Kota Pasuruan.',
+                'description' => 'Mendeteksi proses Mutasi Keluar/Masuk (termasuk mutasi lintas embarkasi pendamping pasca lunas) yang belum selesai menjelang batas mutasi musim berjalan atau masih menempel di kloter.',
                 'is_active' => true,
             ],
             [
                 'rule_code' => 'MIT-GAB-01',
-                'name' => 'Pengawalan Penggabungan Mahram & Pendampingan Lansia',
+                'name' => 'Pengawalan Penggabungan Mahram, Lansia & Disabilitas',
                 'category' => 'LANSIA_PENDAMPINGAN',
                 'severity' => 'HIGH',
                 'threshold_value' => null,
-                'description' => 'Mendeteksi usulan penggabungan/pendampingan belum disetujui, syarat Porsi Awal belum Lunas Tahap I, atau penggabungan lintas Kab/Kota.',
+                'description' => 'Mendeteksi usulan penggabungan/pendampingan yang belum disetujui menjelang batas entri SISKOHAT, syarat Porsi Awal belum Lunas Tahap I, atau penggabungan lintas daerah/provinsi.',
                 'is_active' => true,
             ],
         ];

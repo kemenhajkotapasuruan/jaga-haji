@@ -240,12 +240,22 @@
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
 
-        {{-- 4 Tanggal Penting & Tahap I / Tahap II Strip --}}
+        {{-- 5 Jadwal Operasional Resmi Sesuai SE Musim Keberangkatan --}}
         <section id="jadwal" data-mobile-screen="jadwal">
             <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-2 mb-3">
                 <div>
-                    <span class="text-xs font-semibold uppercase tracking-wider text-kemenhaj-goldDeep">Jadwal Operasional Resmi</span>
-                    <h2 class="font-serif text-xl sm:text-2xl font-bold text-kemenhaj-dark">Tanggal Penting Pelunasan Tahap I, Tahap II &amp; Mutasi</h2>
+                    <span class="text-xs font-semibold uppercase tracking-wider text-kemenhaj-goldDeep">
+                        Jadwal Operasional Resmi • {{ $season?->name ?? 'Musim Haji Aktif' }}
+                    </span>
+                    <h2 class="font-serif text-xl sm:text-2xl font-bold text-kemenhaj-dark">Batas Waktu Pelunasan, Paspor, Penggabungan &amp; Mutasi</h2>
+                    @if ($season?->regulation_ref)
+                        <p class="text-xs text-stone-600 mt-1">
+                            Dasar: <span class="font-semibold text-kemenhaj-dark">{{ $season->regulation_ref }}</span>
+                            @if ($season->default_bpih_amount)
+                                • Bipih Embarkasi Surabaya: <span class="font-semibold text-kemenhaj-goldDeep">Rp{{ number_format((float) $season->default_bpih_amount, 0, ',', '.') }}</span>
+                            @endif
+                        </p>
+                    @endif
                 </div>
                 <div class="flex flex-wrap gap-2 text-xs font-semibold">
                     <span class="px-2.5 py-1 rounded-full bg-[#fff8e7] text-kemenhaj-goldDeep border border-[#c9a961]/40">Tahap I: {{ number_format($stats['tahap1']) }}</span>
@@ -253,18 +263,18 @@
                     <span class="px-2.5 py-1 rounded-full bg-stone-100 text-stone-700 border border-stone-200">Mutasi Keluar/Masuk: {{ $stats['mutasi_keluar'] }} / {{ $stats['mutasi_masuk'] }}</span>
                 </div>
             </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
                 @foreach ($deadlines as $dl)
                     <div class="card-haji rounded-2xl p-4 flex flex-col justify-between {{ $dl['urgent'] ? 'ring-1 ring-[#b8941e]/60 bg-[#fff8e7]/60' : '' }}">
                         <div class="flex items-start justify-between gap-2">
-                            <span class="text-xs font-bold text-kemenhaj-goldDeep">{{ $dl['date_fmt'] }}</span>
-                            <span class="px-2 py-0.5 rounded-full text-[11px] font-bold {{ $dl['urgent'] ? 'bg-red-100 text-red-700' : 'bg-[#c9a961]/20 text-kemenhaj-goldDeep' }}">
+                            <span class="text-xs font-bold text-kemenhaj-goldDeep leading-snug">{{ $dl['date_fmt'] }}</span>
+                            <span class="shrink-0 px-2 py-0.5 rounded-full text-[11px] font-bold {{ $dl['urgent'] ? 'bg-red-100 text-red-700' : 'bg-[#c9a961]/20 text-kemenhaj-goldDeep' }}">
                                 {{ $dl['badge'] }}
                             </span>
                         </div>
                         <div class="mt-2">
                             <h3 class="text-sm font-bold text-kemenhaj-dark leading-snug">{{ $dl['title'] }}</h3>
-                            <p class="text-[11px] text-stone-500 mt-0.5">{{ $dl['subtitle'] }}</p>
+                            <p class="text-[11px] text-stone-500 mt-0.5 leading-relaxed">{{ $dl['subtitle'] }}</p>
                         </div>
                     </div>
                 @endforeach

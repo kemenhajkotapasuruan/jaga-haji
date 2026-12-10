@@ -475,23 +475,49 @@ class LandingController extends Controller
         $kloterCount = $activeSeason ? Kloter::where('hajj_season_id', $activeSeason->id)->count() : 0;
 
         $today = Carbon::today();
-        $buildDeadline = function (?Carbon $date, string $title, string $subtitle) use ($today): array {
+        $buildDeadline = function (?Carbon $date, string $title, string $subtitle, ?string $dateRangeOverride = null) use ($today): array {
             $days = $date ? $today->diffInDays($date, false) : null;
+
             return [
                 'title' => $title,
                 'subtitle' => $subtitle,
-                'date_fmt' => $date ? $date->translatedFormat('d M Y') : '-',
+                'date_fmt' => $dateRangeOverride ?? ($date ? HajjSeason::formatDateShort($date) : 'Sesuai SE Musim'),
                 'days_left' => $days,
-                'badge' => $days === null ? '-' : ($days < 0 ? 'Lewat ' . abs($days) . ' hari' : ($days === 0 ? 'Hari Ini' : "H-{$days}")),
+                'badge' => $days === null ? 'Fleksibel' : ($days < 0 ? 'Lewat ' . abs($days) . ' hari' : ($days === 0 ? 'Hari Ini' : "H-{$days}")),
                 'urgent' => $days !== null && $days <= 7,
             ];
         };
 
+        $hoursNote = $activeSeason?->repayment_hours ? " • {$activeSeason->repayment_hours}" : '';
         $deadlines = [
-            $buildDeadline($activeSeason?->stage1_deadline, 'Batas Pelunasan & Dokumen Tahap I', 'Data Awal Kota Pasuruan 2027'),
-            $buildDeadline($activeSeason?->stage2_doc_deadline, 'Batas Input Dokumen Tahap II', 'Cadangan, Mahram, Lansia, Gagal Sistem'),
-            $buildDeadline($activeSeason?->final_deadline, 'Batas Akhir Mutlak (Tahap I & II)', 'Penyelesaian Pelunasan & Seluruh Dokumen'),
-            $buildDeadline($activeSeason?->mutation_deadline, 'Batas Akhir Proses Mutasi', "Keluar: {$mutasiKeluarCount} | Masuk: {$mutasiMasukCount}"),
+            $buildDeadline(
+                $activeSeason?->stage1_deadline,
+                'Pelunasan Tahap I',
+                "Lunas Tunda, Urut Porsi, P. Lansia{$hoursNote}",
+                $activeSeason?->stage1_deadline ? $activeSeason->stage1PeriodLabel() : null
+            ),
+            $buildDeadline(
+                $activeSeason?->stage2_doc_deadline,
+                'Entri Gabung & Pendampingan',
+                'Batas entri SISKOHAT (Lansia, Disabilitas, Mahram/Keluarga)',
+                $activeSeason?->stage2_doc_deadline ? 'Maks. ' . HajjSeason::formatDateShort($activeSeason->stage2_doc_deadline) : null
+            ),
+            $buildDeadline(
+                $activeSeason?->final_deadline,
+                'Pelunasan Tahap II',
+                "Gagal Thp I, Gabung/Damping, Cadangan, KBIHU{$hoursNote}",
+                $activeSeason?->final_deadline ? $activeSeason->stage2PeriodLabel() : null
+            ),
+            $buildDeadline(
+                $activeSeason?->passport_deadline,
+                'Pengumpulan Dokumen Paspor',
+                $activeSeason?->passport_regulation_ref ?: 'Mengikuti jadwal Kanwil / SE Pengumpulan Paspor'
+            ),
+            $buildDeadline(
+                $activeSeason?->mutation_deadline,
+                'Batas Proses Mutasi',
+                "Keluar: {$mutasiKeluarCount} | Masuk: {$mutasiMasukCount}"
+            ),
         ];
 
         $stats = [
