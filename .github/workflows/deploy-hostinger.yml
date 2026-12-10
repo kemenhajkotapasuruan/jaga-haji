@@ -23,24 +23,37 @@ jobs:
             set -e
 
             APP_DIR="${{ secrets.HOSTINGER_APP_PATH }}"
+            if [ -z "$APP_DIR" ]; then
+              echo "ERROR: Secret HOSTINGER_APP_PATH belum diisi di GitHub Secrets."
+              exit 1
+            fi
             cd "$APP_DIR"
 
-            # Deteksi binary PHP 8.3 / 8.2 / 8.1 di Hostinger
+            # Izinkan direktori git & deteksi binary PHP 8.3 / 8.2 / 8.1 di Hostinger
+            git config --global --add safe.directory "$APP_DIR" 2>/dev/null || true
             PHP_BIN=$(which php83 2>/dev/null || which php82 2>/dev/null || which php81 2>/dev/null || which php)
             echo "Menggunakan PHP: $PHP_BIN ($($PHP_BIN -v | head -n 1))"
+
+            # Simpan hash composer.lock sebelum update agar composer install hanya jalan saat dependensi berubah
+            OLD_LOCK=$(sha256sum composer.lock 2>/dev/null | awk '{print $1}' || true)
 
             # Tarik kode terbaru dari GitHub (tidak menyentuh .env, database, & storage/)
             git fetch origin main
             git reset --hard origin/main
 
-            # Pasang/perbarui vendor dengan --no-scripts agar aman jika proc_open dinonaktifkan di Hostinger
-            if command -v composer >/dev/null 2>&1; then
-              $PHP_BIN "$(which composer)" install --no-dev --optimize-autoloader --no-interaction --no-scripts
-            fi
+            NEW_LOCK=$(sha256sum composer.lock 2>/dev/null | awk '{print $1}' || true)
 
-            # Jalankan post-install Laravel & Filament langsung via PHP (tanpa proc_open)
-            $PHP_BIN artisan package:discover --ansi
-            $PHP_BIN artisan filament:upgrade || true
+            # Pasang/perbarui vendor hanya jika vendor belum ada atau composer.lock berubah
+            if [ ! -f vendor/autoload.php ] || [ "$OLD_LOCK" != "$NEW_LOCK" ]; then
+              echo "Memperbarui vendor via composer..."
+              if command -v composer >/dev/null 2>&1; then
+                composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
+              fi
+              $PHP_BIN artisan package:discover --ansi
+              $PHP_BIN artisan filament:upgrade || true
+            else
+              echo "composer.lock tidak berubah — melewati composer install agar deploy cepat."
+            fi
 
             # Jalankan migrasi baru (aman, tidak menghapus data lama)
             $PHP_BIN artisan migrate --force
@@ -49,7 +62,7 @@ jobs:
             mkdir -p storage/app/public storage/app/imports/raw storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
             ln -sfn "$APP_DIR/storage/app/public" "$APP_DIR/public/storage"
 
-            # Bersihkan & bangun ulang cache performa (tanpa route:cache agar aman untuk subfolder)
+            # Bersihkan & bangun ulang cache performa (tanpa route:cache agar aman untuk subfolder/Livewire)
             $PHP_BIN artisan route:clear || true
             $PHP_BIN artisan view:clear
             $PHP_BIN artisan config:clear

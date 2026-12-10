@@ -21,9 +21,22 @@ set /p MSG="Masukkan catatan perubahan (contoh: update tampilan dashboard): "
 if "%MSG%"=="" set MSG=Update script JAGA HAJI
 
 git add .
-git commit -m "%MSG%"
+git diff --cached --quiet
+if errorlevel 1 (
+    git commit -m "%MSG%"
+) else (
+    echo Tidak ada perubahan baru untuk di-commit, melanjutkan push...
+)
+
 git push origin main
 
-echo.
-echo Selesai! Perubahan sedang otomatis di-deploy ke Hostinger (cek tab Actions di GitHub).
+if errorlevel 1 (
+    echo.
+    echo [GAGAL] Push ke GitHub gagal. Cek koneksi internet atau login GitHub.
+) else (
+    echo.
+    echo [SUKSES] Perubahan sudah dikirim ke GitHub!
+    echo Auto-deploy ke Hostinger sedang berjalan (~15-30 detik).
+    echo Pantau statusnya di: https://github.com/kemenhajkotapasuruan/jaga-haji/actions
+)
 pause
