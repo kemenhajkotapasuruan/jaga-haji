@@ -1,0 +1,102 @@
+<?php
+
+namespace App\Filament\Widgets;
+
+use App\Services\Dashboard\ReadinessAnalyticsService;
+use Filament\Widgets\Concerns\InteractsWithPageFilters;
+use Filament\Widgets\StatsOverviewWidget as BaseWidget;
+use Filament\Widgets\StatsOverviewWidget\Stat;
+use Illuminate\Support\Facades\DB;
+
+class ReadinessStatsOverview extends BaseWidget
+{
+    use InteractsWithPageFilters;
+
+    protected static ?int $sort = 1;
+
+    protected static ?string $pollingInterval = '30s';
+
+    protected function getStats(): array
+    {
+        $analytics = app(ReadinessAnalyticsService::class);
+        $filters = $this->filters ?? [];
+        $joined = $analytics->baseJoinedQuery($filters);
+        $notOut = ReadinessAnalyticsService::NOT_MUTATED_OUT_SQL;
+
+        $row = (clone $joined)->selectRaw("
+            SUM(CASE WHEN {$notOut} THEN 1 ELSE 0 END) AS total_active,
+            SUM(CASE WHEN e.departure_status = 'MUTASI_KELUAR' OR e.mutation_status IN ('MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI') THEN 1 ELSE 0 END) AS mutasi_keluar,
+            SUM(CASE WHEN {$notOut} AND e.mutation_status IN ('MUTASI_MASUK_PROSES', 'MUTASI_MASUK_SELESAI') THEN 1 ELSE 0 END) AS mutasi_masuk,
+            SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' THEN 1 ELSE 0 END) AS berangkat,
+            SUM(CASE WHEN {$notOut} AND e.departure_status = 'TUNDA' THEN 1 ELSE 0 END) AS tunda,
+            SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah,
+            SUM(CASE WHEN {$notOut} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas,
+            SUM(CASE WHEN {$notOut} AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_terkumpul,
+            SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_berangkat,
+            SUM(CASE WHEN {$notOut} AND d.verification_status = 'TERIMA' AND d.biovisa_status = 'SUDAH' THEN 1 ELSE 0 END) AS visa_terima,
+            SUM(CASE WHEN {$notOut}
+                AND e.departure_status = 'BERANGKAT'
+                AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN')
+                AND pay.payment_status = 'LUNAS'
+                AND d.verification_status = 'TERIMA'
+                AND d.biovisa_status = 'SUDAH'
+                THEN 1 ELSE 0 END) AS ready_to_fly
+        ")->first();
+
+        $totalActive = (int) ($row->total_active ?? 0);
+        $mutasiKeluar = (int) ($row->mutasi_keluar ?? 0);
+        $mutasiMasuk = (int) ($row->mutasi_masuk ?? 0);
+        $berangkat = (int) ($row->berangkat ?? 0);
+        $tunda = (int) ($row->tunda ?? 0);
+        $istithaah = (int) ($row->istithaah ?? 0);
+        $lunas = (int) ($row->lunas ?? 0);
+        $pasporTerkumpul = (int) ($row->paspor_terkumpul ?? 0);
+        $pasporBerangkatTerkumpul = (int) ($row->paspor_berangkat ?? 0);
+        $pasporBelumBerangkat = max(0, $berangkat - $pasporBerangkatTerkumpul);
+        $visaTerima = (int) ($row->visa_terima ?? 0);
+        $readyToFly = (int) ($row->ready_to_fly ?? 0);
+
+        $criticalMitigations = (clone $joined)
+            ->join('mitigation_cases as mc', 'mc.enrollment_id', '=', 'e.id')
+            ->whereRaw($notOut)
+            ->whereIn('mc.status', ['OPEN', 'IN_PROGRESS', 'WAITING_JAMAAH'])
+            ->whereIn('mc.severity', ['CRITICAL', 'HIGH'])
+            ->count();
+
+        $pctBerangkat = $totalActive > 0 ? round(($berangkat / $totalActive) * 100) : 0;
+        $pctLunas = $berangkat > 0 ? round(($lunas / $berangkat) * 100) : 0;
+        $pctPaspor = $berangkat > 0 ? round(($pasporBerangkatTerkumpul / $berangkat) * 100) : 0;
+
+        return [
+            Stat::make('Jamaah Aktif Siap Berangkat', number_format($berangkat))
+                ->description("Kuota Aktif: {$totalActive} ({$pctBerangkat}%) • Ready: {$readyToFly} • Mutasi Keluar: -{$mutasiKeluar} | Masuk: +{$mutasiMasuk}")
+                ->descriptionIcon('heroicon-m-users')
+                ->color('primary'),
+
+            Stat::make('Pengumpulan Paspor', number_format($pasporTerkumpul))
+                ->description("Aktif Berangkat: {$pasporBerangkatTerkumpul}/{$berangkat} ({$pctPaspor}%) • Belum kumpul: {$pasporBelumBerangkat}")
+                ->descriptionIcon('heroicon-m-document-check')
+                ->color($pctPaspor >= 80 ? 'success' : 'warning'),
+
+            Stat::make('Memenuhi Istithaah', number_format($istithaah))
+                ->description("Hasil Siskohatkes • Tunda: {$tunda}")
+                ->descriptionIcon('heroicon-m-heart')
+                ->color('info'),
+
+            Stat::make('Sudah Lunas BPIH', number_format($lunas))
+                ->description("{$pctLunas}% dari jamaah aktif Berangkat")
+                ->descriptionIcon('heroicon-m-banknotes')
+                ->color('success'),
+
+            Stat::make('Paspor & BioVisa Terima', number_format($visaTerima))
+                ->description('Lolos verifikasi dokumen & BioVisa')
+                ->descriptionIcon('heroicon-m-identification')
+                ->color('success'),
+
+            Stat::make('Mitigasi Kritis & Tinggi', number_format($criticalMitigations))
+                ->description('Kasus aktif perlu tindak lanjut segera')
+                ->descriptionIcon('heroicon-m-exclamation-triangle')
+                ->color($criticalMitigations > 0 ? 'danger' : 'success'),
+        ];
+    }
+}

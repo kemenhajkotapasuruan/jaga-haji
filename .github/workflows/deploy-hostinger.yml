@@ -1,0 +1,58 @@
+name: Auto-Deploy ke Hostinger hPanel
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Deploy JAGA HAJI via SSH Hostinger
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy ke Server Hostinger (SSH)
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.HOSTINGER_SSH_HOST }}
+          username: ${{ secrets.HOSTINGER_SSH_USER }}
+          password: ${{ secrets.HOSTINGER_SSH_PASS }}
+          port: ${{ secrets.HOSTINGER_SSH_PORT || 65002 }}
+          script: |
+            set -e
+
+            APP_DIR="${{ secrets.HOSTINGER_APP_PATH }}"
+            cd "$APP_DIR"
+
+            # Deteksi binary PHP 8.1 / 8.2 di Hostinger
+            PHP_BIN=$(which php82 2>/dev/null || which php81 2>/dev/null || which php)
+            echo "Menggunakan PHP: $PHP_BIN ($($PHP_BIN -v | head -n 1))"
+
+            # Tarik kode terbaru dari GitHub (tidak menyentuh .env, database, & storage/)
+            git fetch origin main
+            git reset --hard origin/main
+
+            # Pasang/perbarui vendor hanya jika composer.lock ada & composer tersedia
+            if command -v composer >/dev/null 2>&1; then
+              $PHP_BIN "$(which composer)" install --no-dev --optimize-autoloader --no-interaction
+            fi
+
+            # Jalankan migrasi baru (aman, tidak menghapus data lama)
+            $PHP_BIN artisan migrate --force
+
+            # Pastikan storage link & direktori cache siap
+            mkdir -p storage/app/imports/raw storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache
+            $PHP_BIN artisan storage:link 2>/dev/null || true
+
+            # Bersihkan & bangun ulang cache performa (tanpa route:cache agar aman untuk subfolder)
+            $PHP_BIN artisan route:clear || true
+            $PHP_BIN artisan view:clear
+            $PHP_BIN artisan config:clear
+            $PHP_BIN artisan icons:cache
+            $PHP_BIN artisan filament:cache-components
+            $PHP_BIN artisan config:cache
+            $PHP_BIN artisan view:cache
+
+            echo "Deploy JAGA HAJI ke Hostinger selesai!"
+

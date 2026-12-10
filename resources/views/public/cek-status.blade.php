@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JAGA HAJI — Cek Status Kesiapan Jamaah Haji Kota Pasuruan</title>
+    <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('favicon-32x32.png') }}">
+    <link rel="icon" type="image/png" sizes="16x16" href="{{ asset('favicon-16x16.png') }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('apple-touch-icon.png') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['"Poppins"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+                        serif: ['"Amiri"', 'Georgia', 'serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .btn-gold {
+            background: linear-gradient(135deg, #c9a961 0%, #b8941e 100%);
+            box-shadow: 0 4px 14px rgba(201, 169, 97, 0.35);
+        }
+        .btn-gold:hover {
+            background: linear-gradient(135deg, #b8941e 0%, #9e7c16 100%);
+        }
+    </style>
+</head>
+<body class="font-sans bg-[#faf7ee] min-h-screen text-[#1a1410]">
+    <header class="bg-[#1a1410] text-white shadow border-b-4 border-[#c9a961]">
+        <div class="max-w-3xl mx-auto px-4 py-5 flex items-center justify-between gap-3">
+            <div>
+                <p class="text-xs uppercase tracking-wider text-[#c9a961] font-semibold">Kantor Kementerian Haji dan Umrah Kota Pasuruan</p>
+                <h1 class="font-serif text-2xl font-bold mt-0.5">JAGA HAJI — Cek Status Kesiapan Jamaah</h1>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+                <a href="{{ route('landing') }}" class="text-xs bg-white/10 hover:bg-white/20 border border-[#c9a961]/40 text-[#fff8e7] px-3 py-1.5 rounded-lg transition">Beranda</a>
+                <a href="/admin/login" class="btn-gold text-xs text-white font-semibold px-3 py-1.5 rounded-lg transition">Login Petugas</a>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-3xl mx-auto px-4 py-8 space-y-6">
+        <div class="bg-white rounded-2xl shadow-sm border border-[#c9a961]/30 p-6">
+            <h2 class="font-serif text-xl font-bold text-[#1a1410] mb-1">Verifikasi Data Jamaah</h2>
+            <p class="text-sm text-stone-600 mb-4">Masukkan <strong>Nomor Porsi (10 digit)</strong> dan <strong>Tanggal Lahir</strong> Anda untuk memantau progres Istithaah, Pelunasan BPIH, Paspor/BioVisa, dan Kloter.</p>
+
+            @if ($errors->any())
+                <div class="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+                    {{ $errors->first() }}
+                </div>
+            @endif
+
+            <form method="POST" action="{{ route('public.cek-status.check') }}" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                @csrf
+                <div>
+                    <label class="block text-xs font-semibold text-stone-700 mb-1">Nomor Porsi</label>
+                    <input type="text" name="no_porsi" value="{{ old('no_porsi', $pilgrim->no_porsi ?? '') }}" placeholder="Contoh: 1300XXXXXX" required
+                           class="w-full rounded-xl border border-[#c9a961]/50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#c9a961]">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-stone-700 mb-1">Tanggal Lahir</label>
+                    <input type="date" name="birth_date" value="{{ old('birth_date', isset($pilgrim) && $pilgrim->birth_date ? $pilgrim->birth_date->format('Y-m-d') : '') }}" required
+                           class="w-full rounded-xl border border-[#c9a961]/50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#c9a961]">
+                </div>
+                <div class="flex items-end">
+                    <button type="submit" class="btn-gold w-full text-white font-semibold py-2 px-4 rounded-xl text-sm transition">
+                        Cek Status Saya
+                    </button>
+                </div>
+            </form>
+        </div>
+
+        @if (isset($pilgrim) && isset($enrollment))
+            @php
+                $istithaah = $enrollment->healthRecord?->istithaah_status ?? 'BELUM_PERIKSA';
+                $lunas = ($enrollment->payment?->payment_status ?? 'BELUM_LUNAS') === 'LUNAS';
+                $verif = $enrollment->document?->verification_status ?? 'BELUM_PASPOR';
+                $biovisa = ($enrollment->document?->biovisa_status ?? 'BELUM') === 'SUDAH';
+            @endphp
+
+            <div class="bg-white rounded-2xl shadow-sm border border-[#c9a961]/30 p-6 space-y-5">
+                <div class="flex flex-wrap items-start justify-between gap-2 border-b border-[#c9a961]/20 pb-4">
+                    <div>
+                        <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#fff8e7] text-[#9e7c16] border border-[#c9a961]/40">No. Porsi: {{ $pilgrim->no_porsi }}</span>
+                        <h3 class="font-serif text-2xl font-bold text-[#1a1410] mt-1">{{ $pilgrim->full_name }}</h3>
+                        <p class="text-sm text-stone-500">
+                            Musim: {{ $enrollment->hajjSeason?->name ?? '-' }} • KBIHU: {{ $enrollment->kbihu?->name ?? 'Mandiri / Non KBIHU' }}
+                        </p>
+                    </div>
+                    <span class="px-3 py-1 rounded-full text-xs font-bold {{ $enrollment->departure_status === 'BERANGKAT' ? 'bg-[#0f6938]/15 text-[#0f6938]' : 'bg-[#c9a961]/20 text-[#9e7c16]' }}">
+                        Status: {{ $enrollment->departure_status }}
+                    </span>
+                </div>
+
+                {{-- 5-Stage Progress --}}
+                <div class="grid grid-cols-1 sm:grid-cols-5 gap-3 text-center">
+                    <div class="p-3 rounded-xl border {{ $enrollment->departure_status === 'BERANGKAT' ? 'bg-[#0f6938]/10 border-[#0f6938]/30' : 'bg-stone-50 border-stone-200' }}">
+                        <div class="text-xs text-stone-500">1. Konfirmasi</div>
+                        <div class="font-bold text-sm mt-1">{{ $enrollment->departure_status }}</div>
+                    </div>
+                    <div class="p-3 rounded-xl border {{ in_array($istithaah, ['MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN']) ? 'bg-[#0f6938]/10 border-[#0f6938]/30' : ($istithaah === 'TIDAK_MEMENUHI' ? 'bg-red-50 border-red-200' : 'bg-stone-50 border-stone-200') }}">
+                        <div class="text-xs text-stone-500">2. Istithaah</div>
+                        <div class="font-bold text-xs mt-1">{{ str_replace('_', ' ', $istithaah) }}</div>
+                    </div>
+                    <div class="p-3 rounded-xl border {{ $lunas ? 'bg-[#0f6938]/10 border-[#0f6938]/30' : 'bg-[#fff8e7] border-[#c9a961]/50' }}">
+                        <div class="text-xs text-stone-500">3. Pelunasan</div>
+                        <div class="font-bold text-sm mt-1">{{ $lunas ? 'LUNAS' : 'BELUM LUNAS' }}</div>
+                    </div>
+                    <div class="p-3 rounded-xl border {{ $verif === 'TERIMA' && $biovisa ? 'bg-[#0f6938]/10 border-[#0f6938]/30' : (in_array($verif, ['TOLAK', 'DIPERBAIKI']) ? 'bg-red-50 border-red-200' : 'bg-stone-50 border-stone-200') }}">
+                        <div class="text-xs text-stone-500">4. Paspor &amp; Visa</div>
+                        <div class="font-bold text-sm mt-1">{{ $verif }}</div>
+                    </div>
+                    <div class="p-3 rounded-xl border {{ $enrollment->kloter ? 'bg-[#0f6938]/10 border-[#0f6938]/30' : 'bg-stone-50 border-stone-200' }}">
+                        <div class="text-xs text-stone-500">5. Kloter</div>
+                        <div class="font-bold text-sm mt-1">{{ $enrollment->kloter ?? 'Menunggu' }}</div>
+                    </div>
+                </div>
+
+                @if ($enrollment->isCadangan())
+                    <div class="p-4 rounded-xl bg-amber-50 border border-[#c9a961]/50 text-xs sm:text-sm text-[#574217]">
+                        <p class="font-bold text-[#7f6113] mb-1">Ketentuan Jamaah Cadangan</p>
+                        <p>Sesuai ketentuan penyelenggaraan haji, <strong>Jamaah Cadangan</strong> tidak memiliki kewenangan mengajukan penggabungan mahram, pendampingan lansia, mutasi, maupun bimbingan manasik reguler, serta <strong>siap ditempatkan pada kloter manapun</strong> sesuai ketersediaan kursi.</p>
+                    </div>
+                @endif
+
+                @if ($enrollment->openMitigationCases->isNotEmpty())
+                    <div class="p-4 rounded-xl bg-[#fff8e7] border border-[#c9a961]/50">
+                        <h4 class="font-semibold text-sm text-[#7f6113] mb-2">Catatan Tindak Lanjut yang Perlu Diperhatikan:</h4>
+                        <ul class="list-disc list-inside text-sm text-[#574217] space-y-1">
+                            @foreach ($enrollment->openMitigationCases as $case)
+                                <li><strong>{{ $case->title }}</strong> — {{ $case->description }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @elseif ($enrollment->is_ready_to_fly)
+                    <div class="p-4 rounded-xl bg-[#0f6938]/10 border border-[#0f6938]/30 text-sm text-[#0f6938] font-medium">
+                        Alhamdulillah, seluruh tahapan persyaratan keberangkatan Anda (Istithaah, Pelunasan BPIH, dan Paspor/BioVisa) sudah lengkap.
+                    </div>
+                @endif
+            </div>
+        @endif
+    </main>
+</body>
+</html>

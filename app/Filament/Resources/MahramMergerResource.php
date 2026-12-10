@@ -1,0 +1,318 @@
+<?php
+
+namespace App\Filament\Resources;
+
+use App\Filament\Resources\MahramMergerResource\Pages;
+use App\Models\HajjSeason;
+use App\Models\MahramMerger;
+use App\Models\Pilgrim;
+use App\Models\PilgrimEnrollment;
+use App\Services\Workflow\MahramWorkflowService;
+use Filament\Forms;
+use Filament\Forms\Form;
+use Filament\Notifications\Notification;
+use Filament\Resources\Resource;
+use Filament\Tables;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+
+class MahramMergerResource extends Resource
+{
+    protected static ?string $model = MahramMerger::class;
+
+    protected static ?string $navigationIcon = 'heroicon-o-user-group';
+
+    protected static ?string $navigationGroup = 'Layanan Haji';
+
+    protected static ?string $navigationLabel = 'Penggabungan Mahram';
+
+    protected static ?string $modelLabel = 'Usulan Penggabungan';
+
+    protected static ?string $pluralModelLabel = 'Penggabungan Mahram & Lansia';
+
+    protected static ?int $navigationSort = 1;
+
+    public static function canAccess(): bool
+    {
+        return auth()->user()?->canViewMasterData() ?? false;
+    }
+
+    public static function canCreate(): bool
+    {
+        return auth()->user()?->canManageOperations() ?? false;
+    }
+
+    public static function canEdit(\Illuminate\Database\Eloquent\Model $record): bool
+    {
+        return auth()->user()?->canManageOperations() ?? false;
+    }
+
+    public static function canDelete(\Illuminate\Database\Eloquent\Model $record): bool
+    {
+        return auth()->user()?->canManageOperations() ?? false;
+    }
+
+    public static function form(Form $form): Form
+    {
+        return $form->schema([
+            Forms\Components\Section::make('Data Porsi Awal (Berhak Berangkat)')
+                ->columns(2)
+                ->schema([
+                    Forms\Components\Select::make('hajj_season_id')
+                        ->label('Musim Haji')
+                        ->options(HajjSeason::orderByDesc('hijri_year')->pluck('name', 'id'))
+                        ->default(fn () => HajjSeason::active()?->id)
+                        ->required(),
+                    Forms\Components\Select::make('merger_type')
+                        ->label('Jenis Penggabungan')
+                        ->options([
+                            'MAHRAM_SUAMI_ISTRI' => 'Mahram Suami / Istri',
+                            'MAHRAM_ORTU_ANAK' => 'Mahram Ortu / Anak Kandung',
+                            'LANSIA_ANAK_KANDUNG' => 'Pendamping Lansia (Anak Kandung)',
+                            'LAINNYA' => 'Lainnya',
+                        ])
+                        ->required(),
+                    Forms\Components\TextInput::make('primary_no_porsi')
+                        ->label('No. Porsi Awal')
+                        ->required()
+                        ->live(onBlur: true)
+                        ->dehydrateStateUsing(fn (?string $state) => preg_replace('/\D+/', '', (string) $state))
+                        ->helperText('Auto-isi Nama, Umur, Kota & Alamat jika No. Porsi sudah ada di database.')
+                        ->rule(fn (Forms\Get $get) => function (string $attribute, $value, \Closure $fail) use ($get): void {
+                            if (PilgrimEnrollment::isCadanganByPorsi((string) $value, $get('hajj_season_id') ? (int) $get('hajj_season_id') : null)) {
+                                $fail('Jamaah Cadangan tidak memiliki kewenangan mengajukan penggabungan mahram atau pendampingan lansia.');
+                            }
+                        })
+                        ->afterStateUpdated(function (?string $state, Forms\Set $set, Forms\Get $get): void {
+                            $clean = preg_replace('/\D+/', '', (string) $state);
+                            if (strlen($clean) < 8) {
+                                return;
+                            }
+                            if (PilgrimEnrollment::isCadanganByPorsi($clean, $get('hajj_season_id') ? (int) $get('hajj_season_id') : null)) {
+                                Notification::make()
+                                    ->title('Tidak Diizinkan — Jamaah Cadangan')
+                                    ->body("No. Porsi {$clean} berstatus Jamaah Cadangan sehingga tidak memiliki kewenangan mengajukan penggabungan atau pendampingan.")
+                                    ->danger()
+                                    ->send();
+                            }
+                            $pilgrim = Pilgrim::where('no_porsi', $clean)->first();
+                            if (! $pilgrim) {
+                                return;
+                            }
+                            $set('primary_name', $pilgrim->full_name);
+                            if ($pilgrim->age !== null) {
+                                $set('primary_age', $pilgrim->age);
+                            }
+                            if (filled($pilgrim->city_name)) {
+                                $set('primary_city', $pilgrim->city_name);
+                            }
+                            if (filled($pilgrim->address)) {
+                                $set('primary_address', $pilgrim->address);
+                            }
+                        }),
+                    Forms\Components\TextInput::make('primary_name')->label('Nama Porsi Awal')->required(),
+                    Forms\Components\TextInput::make('primary_age')->label('Umur')->numeric(),
+                    Forms\Components\TextInput::make('primary_city')->label('Kab/Kota Porsi Awal')->default('KOTA PASURUAN'),
+                    Forms\Components\Textarea::make('primary_address')->label('Alamat Porsi Awal')->columnSpanFull(),
+                ]),
+            Forms\Components\Section::make('Data Porsi Gabung (Pendamping / Mahram)')
+                ->columns(2)
+                ->schema([
+                    Forms\Components\TextInput::make('merged_no_porsi')
+                        ->label('No. Porsi Gabung')
+                        ->required()
+                        ->live(onBlur: true)
+                        ->dehydrateStateUsing(fn (?string $state) => preg_replace('/\D+/', '', (string) $state))
+                        ->helperText('Auto-isi Nama, Kota, Alamat & Tgl Daftar jika No. Porsi sudah terdaftar. Jamaah Cadangan tidak berwenang mengajukan penggabungan/pendampingan.')
+                        ->rule(fn (Forms\Get $get) => function (string $attribute, $value, \Closure $fail) use ($get): void {
+                            if (PilgrimEnrollment::isCadanganByPorsi((string) $value, $get('hajj_season_id') ? (int) $get('hajj_season_id') : null)) {
+                                $fail('Jamaah Cadangan tidak memiliki kewenangan untuk penggabungan mahram atau pendampingan lansia.');
+                            }
+                        })
+                        ->afterStateUpdated(function (?string $state, Forms\Set $set, Forms\Get $get): void {
+                            $clean = preg_replace('/\D+/', '', (string) $state);
+                            if (strlen($clean) < 8) {
+                                return;
+                            }
+                            if (PilgrimEnrollment::isCadanganByPorsi($clean, $get('hajj_season_id') ? (int) $get('hajj_season_id') : null)) {
+                                Notification::make()
+                                    ->title('Tidak Diizinkan — Jamaah Cadangan')
+                                    ->body("No. Porsi {$clean} berstatus Jamaah Cadangan sehingga tidak dapat diajukan penggabungan atau pendampingan.")
+                                    ->danger()
+                                    ->send();
+                            }
+                            $pilgrim = Pilgrim::where('no_porsi', $clean)->first();
+                            if (! $pilgrim) {
+                                return;
+                            }
+                            $set('merged_name', $pilgrim->full_name);
+                            if (filled($pilgrim->city_name)) {
+                                $set('merged_city', $pilgrim->city_name);
+                            }
+                            if (filled($pilgrim->address)) {
+                                $set('merged_address', $pilgrim->address);
+                            }
+                            if ($pilgrim->registered_at) {
+                                $set('merged_registered_at', $pilgrim->registered_at->format('Y-m-d'));
+                            }
+                        }),
+                    Forms\Components\TextInput::make('merged_name')->label('Nama Porsi Gabung')->required(),
+                    Forms\Components\TextInput::make('merged_city')->label('Kab/Kota Porsi Gabung')->default('KOTA PASURUAN'),
+                    Forms\Components\DatePicker::make('merged_registered_at')->label('Tanggal Daftar Porsi Gabung'),
+                    Forms\Components\Textarea::make('merged_address')->label('Alamat Porsi Gabung')->columnSpanFull(),
+                ]),
+            Forms\Components\Section::make('Administrasi Surat & Status')
+                ->columns(2)
+                ->schema([
+                    Forms\Components\TextInput::make('letter_no')->label('No. Surat Usulan'),
+                    Forms\Components\DatePicker::make('letter_date')->label('Tgl. Surat'),
+                    Forms\Components\TextInput::make('entered_by')->label('Petugas Entry')->default(fn () => auth()->user()?->name),
+                    Forms\Components\DatePicker::make('proposed_at')->label('Tgl. Diusulkan')->default(now()),
+                    Forms\Components\Select::make('status')
+                        ->label('Status Dokumen')
+                        ->options([
+                            'DIUSULKAN' => 'Diusulkan',
+                            'DISETUJUI' => 'Disetujui',
+                            'DITOLAK' => 'Ditolak',
+                        ])
+                        ->default('DIUSULKAN')
+                        ->required(),
+                    Forms\Components\Textarea::make('notes')->label('Keterangan')->columnSpanFull(),
+                ]),
+        ]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table
+            ->columns([
+                Tables\Columns\TextColumn::make('primary_no_porsi')
+                    ->label('Porsi Awal')
+                    ->searchable()
+                    ->description(fn (MahramMerger $record) => "{$record->primary_name} ({$record->primary_city})"),
+                Tables\Columns\TextColumn::make('merged_no_porsi')
+                    ->label('Porsi Gabung')
+                    ->searchable()
+                    ->description(fn (MahramMerger $record) => "{$record->merged_name} ({$record->merged_city})"),
+                Tables\Columns\TextColumn::make('merger_type')
+                    ->label('Jenis & Arah')
+                    ->badge()
+                    ->description(function (MahramMerger $record) {
+                        $svc = app(MahramWorkflowService::class);
+                        if ($svc->isOutboundToOtherCity($record)) {
+                            return 'Ke Luar Kota — Tidak masuk Monitoring & Data Jamaah';
+                        }
+
+                        return $svc->isCrossCity($record)
+                            ? 'Dari Luar Kota — Masuk Monitoring & Data Jamaah'
+                            : 'Dalam Kota Pasuruan — Masuk Monitoring & Data Jamaah';
+                    })
+                    ->color(fn (MahramMerger $record) => app(MahramWorkflowService::class)->isOutboundToOtherCity($record)
+                        ? 'gray'
+                        : ($record->merger_type === 'LANSIA_ANAK_KANDUNG' ? 'warning' : 'info')),
+                Tables\Columns\TextColumn::make('letter_no')
+                    ->label('No. Surat')
+                    ->searchable()
+                    ->description(fn (MahramMerger $record) => $record->letter_date?->format('d/m/Y')),
+                Tables\Columns\TextColumn::make('status')
+                    ->label('Status')
+                    ->badge()
+                    ->color(fn (string $state) => match ($state) {
+                        'DISETUJUI' => 'success',
+                        'DITOLAK' => 'danger',
+                        default => 'warning',
+                    }),
+            ])
+            ->filters([
+                Tables\Filters\SelectFilter::make('direction_scope')
+                    ->label('Arah Penggabungan')
+                    ->options([
+                        'MASUK_KOTA' => 'Ke Kota Pasuruan (Masuk Monitoring)',
+                        'KELUAR_KOTA' => 'Ke Kab/Kota Lain (Tidak Masuk Monitoring)',
+                    ])
+                    ->query(function (Builder $query, array $data) {
+                        return match ($data['value'] ?? null) {
+                            'MASUK_KOTA' => $query->whereRaw("REPLACE(UPPER(COALESCE(primary_city, '')), ' ', '') LIKE '%KOTAPASURUAN%'"),
+                            'KELUAR_KOTA' => $query->whereRaw("REPLACE(UPPER(COALESCE(primary_city, '')), ' ', '') NOT LIKE '%KOTAPASURUAN%' AND COALESCE(primary_city, '') != ''"),
+                            default => $query,
+                        };
+                    }),
+                Tables\Filters\SelectFilter::make('status')
+                    ->options(['DIUSULKAN' => 'Diusulkan', 'DISETUJUI' => 'Disetujui', 'DITOLAK' => 'Ditolak']),
+                Tables\Filters\SelectFilter::make('merger_type')
+                    ->options([
+                        'MAHRAM_SUAMI_ISTRI' => 'Mahram Suami/Istri',
+                        'MAHRAM_ORTU_ANAK' => 'Mahram Ortu/Anak',
+                        'LANSIA_ANAK_KANDUNG' => 'Pendamping Lansia',
+                    ]),
+            ])
+            ->actions([
+                Tables\Actions\Action::make('view_primary')
+                    ->label('Profil Awal')
+                    ->icon('heroicon-m-identification')
+                    ->color('gray')
+                    ->visible(fn (MahramMerger $record) => filled($record->primary_pilgrim_id) && $record->primaryPilgrim !== null)
+                    ->url(fn (MahramMerger $record) => PilgrimResource::getUrl('view', ['record' => $record->primary_pilgrim_id])),
+                Tables\Actions\Action::make('approve')
+                    ->label('Setujui (Tahap II)')
+                    ->icon('heroicon-m-check-circle')
+                    ->color('success')
+                    ->visible(fn (MahramMerger $record) => $record->status === 'DIUSULKAN' && (auth()->user()?->canManageOperations() ?? false))
+                    ->requiresConfirmation()
+                    ->modalDescription(fn (MahramMerger $record) => app(MahramWorkflowService::class)->isOutboundToOtherCity($record)
+                        ? 'Usulan penggabungan ke luar kota akan ditandai DISETUJUI sebagai arsip layanan dan TIDAK dimasukkan ke Data Monitoring maupun Data Jamaah Kota Pasuruan.'
+                        : 'Porsi Gabung/Pendamping akan otomatis diaktifkan pada Pelunasan Tahap II (dokumen s.d. 20 Des 2026, batas mutlak 31 Des 2026) dan disatukan dalam Kelompok Keluarga agar tetap 1 Kloter.')
+                    ->action(function (MahramMerger $record) {
+                        $record->update([
+                            'status' => 'DISETUJUI',
+                            'approved_at' => now(),
+                            'approved_by' => auth()->user()?->name,
+                        ]);
+                        $res = app(MahramWorkflowService::class)->syncMerger($record->fresh());
+                        Notification::make()
+                            ->title(($res['is_outbound'] ?? false) ? 'Usulan ke Luar Kota Disetujui (Arsip)' : 'Usulan Disetujui & Tahap II Aktif')
+                            ->body(implode(' ', $res['actions']))
+                            ->success()
+                            ->send();
+                    }),
+                Tables\Actions\Action::make('reject')
+                    ->label('Tolak')
+                    ->icon('heroicon-m-x-circle')
+                    ->color('danger')
+                    ->visible(fn (MahramMerger $record) => $record->status === 'DIUSULKAN' && (auth()->user()?->canManageOperations() ?? false))
+                    ->requiresConfirmation()
+                    ->action(function (MahramMerger $record) {
+                        $record->update([
+                            'status' => 'DITOLAK',
+                            'rejected_at' => now(),
+                            'rejected_by' => auth()->user()?->name,
+                        ]);
+                        $res = app(MahramWorkflowService::class)->syncMerger($record->fresh());
+                        Notification::make()
+                            ->title('Usulan Penggabungan Ditolak')
+                            ->body(implode(' ', $res['actions']))
+                            ->warning()
+                            ->send();
+                    }),
+                Tables\Actions\EditAction::make()
+                    ->after(function (MahramMerger $record) {
+                        $res = app(MahramWorkflowService::class)->syncMerger($record->fresh());
+                        if (! empty($res['actions'])) {
+                            Notification::make()
+                                ->title('Data Penggabungan Disinkronkan')
+                                ->body(implode(' ', $res['actions']))
+                                ->info()
+                                ->send();
+                        }
+                    }),
+                Tables\Actions\DeleteAction::make(),
+            ]);
+    }
+
+    public static function getPages(): array
+    {
+        return [
+            'index' => Pages\ManageMahramMergers::route('/'),
+        ];
+    }
+}
