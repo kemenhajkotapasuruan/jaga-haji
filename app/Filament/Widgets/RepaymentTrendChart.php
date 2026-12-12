@@ -26,6 +26,7 @@ class RepaymentTrendChart extends ApexChartWidget
         $enrollmentIds = app(ReadinessAnalyticsService::class)
             ->baseEnrollmentQuery($this->filters ?? [])
             ->notMutatedOut()
+            ->whereNotIn('departure_status', ['TUNDA', 'BATAL', 'WAFAT'])
             ->pluck('id');
 
         $paidByDate = PilgrimPayment::whereIn('enrollment_id', $enrollmentIds)

@@ -21,13 +21,13 @@ class KbihuProgressChart extends ApexChartWidget
 
     protected function getOptions(): array
     {
-        $notOut = ReadinessAnalyticsService::NOT_MUTATED_OUT_SQL;
+        $activeNonTunda = ReadinessAnalyticsService::ACTIVE_NON_TUNDA_SQL;
         $rows = app(ReadinessAnalyticsService::class)
             ->baseJoinedQuery($this->filters ?? [])
             ->selectRaw("
                 COALESCE(e.kbihu_id, 0) AS kbihu_key,
                 COUNT(*) AS total_cnt,
-                SUM(CASE WHEN {$notOut} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_cnt,
+                SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_cnt,
                 SUM(CASE WHEN e.departure_status = 'BERANGKAT' AND (pay.id IS NULL OR pay.payment_status != 'LUNAS') THEN 1 ELSE 0 END) AS belum_lunas_cnt,
                 SUM(CASE WHEN e.departure_status = 'BELUM_KONFIRMASI' AND (pay.id IS NULL OR pay.payment_status != 'LUNAS') THEN 1 ELSE 0 END) AS belum_konf_cnt,
                 SUM(CASE WHEN e.departure_status IN ('TUNDA', 'BATAL', 'WAFAT', 'MUTASI_KELUAR') THEN 1 ELSE 0 END) AS tunda_batal_cnt

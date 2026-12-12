@@ -79,6 +79,7 @@ class LandingController extends Controller
         }
 
         $lansiaCutoff = now()->subYears(65)->toDateString();
+        $activeNonTunda = ReadinessAnalyticsService::ACTIVE_NON_TUNDA_SQL;
 
         // 1. Single aggregate query for ALL KPIs, Demographics, and Split Breakdown (Urut Porsi/Lansia vs Cadangan vs Penggabungan)
         $kpi = (clone $baseJoin)->selectRaw("
@@ -88,7 +89,10 @@ class LandingController extends Controller
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'TUNDA' THEN 1 ELSE 0 END) AS tunda,
             SUM(CASE WHEN {$notOut} AND e.departure_status IN ('BATAL', 'WAFAT') THEN 1 ELSE 0 END) AS batal_wafat,
             SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah,
-            SUM(CASE WHEN {$notOut} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas,
+            SUM(CASE WHEN h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah_all,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas,
+            SUM(CASE WHEN NOT ({$notOut}) AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_mut_out,
+            SUM(CASE WHEN {$notOut} AND e.departure_status IN ('TUNDA', 'BATAL', 'WAFAT') AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_tunda_batal,
             SUM(CASE WHEN {$notOut} AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_terkumpul,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_berangkat,
             SUM(CASE WHEN {$notOut} AND d.verification_status = 'TERIMA' AND d.biovisa_status = 'SUDAH' THEN 1 ELSE 0 END) AS visa_terima,
@@ -113,9 +117,9 @@ class LandingController extends Controller
             SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') AND {$isUrutPorsiSql} THEN 1 ELSE 0 END) AS reg_istithaah,
             SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') AND {$isCadanganSql} THEN 1 ELSE 0 END) AS cad_istithaah,
             SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') AND {$isPenggabunganSql} THEN 1 ELSE 0 END) AS gab_istithaah,
-            SUM(CASE WHEN {$notOut} AND pay.payment_status = 'LUNAS' AND {$isUrutPorsiSql} THEN 1 ELSE 0 END) AS reg_lunas,
-            SUM(CASE WHEN {$notOut} AND pay.payment_status = 'LUNAS' AND {$isCadanganSql} THEN 1 ELSE 0 END) AS cad_lunas,
-            SUM(CASE WHEN {$notOut} AND pay.payment_status = 'LUNAS' AND {$isPenggabunganSql} THEN 1 ELSE 0 END) AS gab_lunas,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' AND {$isUrutPorsiSql} THEN 1 ELSE 0 END) AS reg_lunas,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' AND {$isCadanganSql} THEN 1 ELSE 0 END) AS cad_lunas,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' AND {$isPenggabunganSql} THEN 1 ELSE 0 END) AS gab_lunas,
             SUM(CASE WHEN {$notOut} AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) AND {$isUrutPorsiSql} THEN 1 ELSE 0 END) AS reg_paspor,
             SUM(CASE WHEN {$notOut} AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) AND {$isCadanganSql} THEN 1 ELSE 0 END) AS cad_paspor,
             SUM(CASE WHEN {$notOut} AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) AND {$isPenggabunganSql} THEN 1 ELSE 0 END) AS gab_paspor,
@@ -133,7 +137,11 @@ class LandingController extends Controller
         $tunda = (int) ($kpi->tunda ?? 0);
         $batalWafat = (int) ($kpi->batal_wafat ?? 0);
         $istithaah = (int) ($kpi->istithaah ?? 0);
+        $istithaahAll = (int) ($kpi->istithaah_all ?? 0);
+        $istithaahMutOut = max(0, $istithaahAll - $istithaah);
         $lunas = (int) ($kpi->lunas ?? 0);
+        $lunasMutOut = (int) ($kpi->lunas_mut_out ?? 0);
+        $lunasTundaBatal = (int) ($kpi->lunas_tunda_batal ?? 0);
         $pasporTerkumpul = (int) ($kpi->paspor_terkumpul ?? 0);
         $pasporBerangkatTerkumpul = (int) ($kpi->paspor_berangkat ?? 0);
         $pasporBelumBerangkat = max(0, $berangkat - $pasporBerangkatTerkumpul);
@@ -168,7 +176,7 @@ class LandingController extends Controller
                 COALESCE(e.kbihu_id, 0) AS kbihu_key,
                 COUNT(*) AS k_total,
                 SUM(CASE WHEN e.departure_status = 'BERANGKAT' THEN 1 ELSE 0 END) AS k_berangkat,
-                SUM(CASE WHEN {$notOut} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS k_lunas,
+                SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS k_lunas,
                 SUM(CASE WHEN e.departure_status = 'BERANGKAT' AND (pay.id IS NULL OR pay.payment_status != 'LUNAS') THEN 1 ELSE 0 END) AS k_belum_lunas,
                 SUM(CASE WHEN e.departure_status = 'BELUM_KONFIRMASI' AND (pay.id IS NULL OR pay.payment_status != 'LUNAS') THEN 1 ELSE 0 END) AS k_belum_konf,
                 SUM(CASE WHEN e.departure_status IN ('TUNDA', 'BATAL', 'WAFAT', 'MUTASI_KELUAR') THEN 1 ELSE 0 END) AS k_tunda_batal,
@@ -281,8 +289,8 @@ class LandingController extends Controller
                 SUM(CASE WHEN e.departure_status = 'BELUM_KONFIRMASI' THEN 1 ELSE 0 END) AS d_belum_konf,
                 SUM(CASE WHEN e.departure_status = 'TUNDA' THEN 1 ELSE 0 END) AS d_tunda,
                 SUM(CASE WHEN e.departure_status IN ('BATAL', 'WAFAT', 'MUTASI_KELUAR') THEN 1 ELSE 0 END) AS d_batal,
-                SUM(CASE WHEN h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS d_istithaah,
-                SUM(CASE WHEN pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS d_lunas
+                SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS d_istithaah,
+                SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS d_lunas
             ")
             ->whereNotNull('p.district_id')
             ->groupBy('p.district_id')
@@ -434,7 +442,7 @@ class LandingController extends Controller
 
         // 7. Chart 6: Repayment & Verification Trend (2 lightweight indexed queries)
         $paidByDate = (clone $baseJoin)
-            ->whereRaw($notOut)
+            ->whereRaw($activeNonTunda)
             ->where('pay.payment_status', 'LUNAS')
             ->whereNotNull('pay.paid_at')
             ->selectRaw('DATE(pay.paid_at) AS dt, COUNT(*) AS total')
@@ -528,8 +536,12 @@ class LandingController extends Controller
             'batal_wafat' => $batalWafat,
             'pct_berangkat' => $pctBerangkat,
             'istithaah' => $istithaah,
+            'istithaah_all' => $istithaahAll,
+            'istithaah_mut_out' => $istithaahMutOut,
             'pct_istithaah' => $pctIstithaah,
             'lunas' => $lunas,
+            'lunas_mut_out' => $lunasMutOut,
+            'lunas_tunda_batal' => $lunasTundaBatal,
             'pct_lunas' => $pctLunas,
             'paspor_terkumpul' => $pasporTerkumpul,
             'paspor_berangkat' => $pasporBerangkatTerkumpul,

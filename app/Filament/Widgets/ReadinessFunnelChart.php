@@ -29,6 +29,7 @@ class ReadinessFunnelChart extends ApexChartWidget
             ->whereHas('healthRecord', fn ($q) => $q->whereIn('istithaah_status', ['MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN']))
             ->count();
         $lunas = (clone $activeBase)
+            ->whereNotIn('departure_status', ['TUNDA', 'BATAL', 'WAFAT'])
             ->whereHas('payment', fn ($q) => $q->where('payment_status', 'LUNAS'))
             ->count();
         $visa = (clone $activeBase)

@@ -12,6 +12,8 @@ class ReadinessAnalyticsService
 {
     public const NOT_MUTATED_OUT_SQL = "(e.departure_status != 'MUTASI_KELUAR' AND (e.mutation_status IS NULL OR e.mutation_status NOT IN ('MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI')))";
 
+    public const ACTIVE_NON_TUNDA_SQL = "(e.departure_status NOT IN ('TUNDA', 'BATAL', 'WAFAT', 'MUTASI_KELUAR') AND (e.mutation_status IS NULL OR e.mutation_status NOT IN ('MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI')))";
+
     public function baseEnrollmentQuery(array $filters = []): Builder
     {
         $seasonId = $filters['hajj_season_id'] ?? HajjSeason::active()?->id;

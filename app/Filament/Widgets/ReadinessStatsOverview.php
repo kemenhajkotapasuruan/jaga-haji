@@ -22,6 +22,7 @@ class ReadinessStatsOverview extends BaseWidget
         $filters = $this->filters ?? [];
         $joined = $analytics->baseJoinedQuery($filters);
         $notOut = ReadinessAnalyticsService::NOT_MUTATED_OUT_SQL;
+        $activeNonTunda = ReadinessAnalyticsService::ACTIVE_NON_TUNDA_SQL;
 
         $row = (clone $joined)->selectRaw("
             SUM(CASE WHEN {$notOut} THEN 1 ELSE 0 END) AS total_active,
@@ -30,7 +31,10 @@ class ReadinessStatsOverview extends BaseWidget
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' THEN 1 ELSE 0 END) AS berangkat,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'TUNDA' THEN 1 ELSE 0 END) AS tunda,
             SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah,
-            SUM(CASE WHEN {$notOut} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas,
+            SUM(CASE WHEN h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah_all,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas,
+            SUM(CASE WHEN NOT ({$notOut}) AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_mut_out,
+            SUM(CASE WHEN {$notOut} AND e.departure_status IN ('TUNDA', 'BATAL', 'WAFAT') AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_tunda_batal,
             SUM(CASE WHEN {$notOut} AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_terkumpul,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_berangkat,
             SUM(CASE WHEN {$notOut} AND d.verification_status = 'TERIMA' AND d.biovisa_status = 'SUDAH' THEN 1 ELSE 0 END) AS visa_terima,
@@ -49,7 +53,11 @@ class ReadinessStatsOverview extends BaseWidget
         $berangkat = (int) ($row->berangkat ?? 0);
         $tunda = (int) ($row->tunda ?? 0);
         $istithaah = (int) ($row->istithaah ?? 0);
+        $istithaahAll = (int) ($row->istithaah_all ?? 0);
+        $istithaahMutOut = max(0, $istithaahAll - $istithaah);
         $lunas = (int) ($row->lunas ?? 0);
+        $lunasMutOut = (int) ($row->lunas_mut_out ?? 0);
+        $lunasTundaBatal = (int) ($row->lunas_tunda_batal ?? 0);
         $pasporTerkumpul = (int) ($row->paspor_terkumpul ?? 0);
         $pasporBerangkatTerkumpul = (int) ($row->paspor_berangkat ?? 0);
         $pasporBelumBerangkat = max(0, $berangkat - $pasporBerangkatTerkumpul);
@@ -67,6 +75,19 @@ class ReadinessStatsOverview extends BaseWidget
         $pctLunas = $berangkat > 0 ? round(($lunas / $berangkat) * 100) : 0;
         $pctPaspor = $berangkat > 0 ? round(($pasporBerangkatTerkumpul / $berangkat) * 100) : 0;
 
+        $istithaahDesc = "Hasil Siskohatkes • Tunda: {$tunda}"
+            . ($istithaahMutOut > 0 ? " • Incl. mutasi keluar: {$istithaahAll}" : '');
+
+        $lunasExtras = [];
+        if ($lunasMutOut > 0) {
+            $lunasExtras[] = "Mutasi keluar: +{$lunasMutOut}";
+        }
+        if ($lunasTundaBatal > 0) {
+            $lunasExtras[] = "Tunda/Batal: {$lunasTundaBatal}";
+        }
+        $lunasDesc = "{$pctLunas}% dari aktif Berangkat"
+            . ($lunasExtras !== [] ? ' • ' . implode(' • ', $lunasExtras) : '');
+
         return [
             Stat::make('Jamaah Aktif Siap Berangkat', number_format($berangkat))
                 ->description("Kuota Aktif: {$totalActive} ({$pctBerangkat}%) • Ready: {$readyToFly} • Mutasi Keluar: -{$mutasiKeluar} | Masuk: +{$mutasiMasuk}")
@@ -79,12 +100,12 @@ class ReadinessStatsOverview extends BaseWidget
                 ->color($pctPaspor >= 80 ? 'success' : 'warning'),
 
             Stat::make('Memenuhi Istithaah', number_format($istithaah))
-                ->description("Hasil Siskohatkes • Tunda: {$tunda}")
+                ->description($istithaahDesc)
                 ->descriptionIcon('heroicon-m-heart')
                 ->color('info'),
 
             Stat::make('Sudah Lunas BPIH', number_format($lunas))
-                ->description("{$pctLunas}% dari jamaah aktif Berangkat")
+                ->description($lunasDesc)
                 ->descriptionIcon('heroicon-m-banknotes')
                 ->color('success'),
 

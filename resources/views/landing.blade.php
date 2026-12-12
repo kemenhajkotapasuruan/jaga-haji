@@ -447,7 +447,7 @@
                             <div class="h-full rounded-full bg-[#0f6938] transition-all duration-500" data-bar="pct_istithaah" style="width: {{ min(100, $stats['pct_istithaah']) }}%"></div>
                         </div>
                         <p class="text-[11px] text-[#0f6938] font-medium leading-snug" data-stat-sub="istithaah">
-                            {{ $stats['pct_istithaah'] }}% dari rencana berangkat (lolos Dinkes)
+                            {{ $stats['pct_istithaah'] }}% dari rencana berangkat (lolos Dinkes)@if (($stats['istithaah_mut_out'] ?? 0) > 0) &bull; Incl. mutasi keluar: {{ number_format($stats['istithaah_all']) }}@endif
                         </p>
                         @if ($selectedQuotaGroup === 'all')
                             <p class="pt-1.5 border-t border-stone-100 text-[10.5px] text-stone-500 leading-snug" data-split="istithaah">
@@ -474,7 +474,7 @@
                             <div class="h-full rounded-full bg-gradient-to-r from-[#c9a961] to-[#b8941e] transition-all duration-500" data-bar="pct_lunas" style="width: {{ min(100, $stats['pct_lunas']) }}%"></div>
                         </div>
                         <p class="text-[11px] text-kemenhaj-goldDeep font-medium leading-snug" data-stat-sub="lunas">
-                            {{ $stats['pct_lunas'] }}% sudah melunasi di bank penerima
+                            {{ $stats['pct_lunas'] }}% sudah melunasi di bank penerima@if (($stats['lunas_mut_out'] ?? 0) > 0) &bull; Mutasi keluar: +{{ number_format($stats['lunas_mut_out']) }}@endif@if (($stats['lunas_tunda_batal'] ?? 0) > 0) &bull; Tunda: {{ number_format($stats['lunas_tunda_batal']) }}@endif
                         </p>
                         @if ($selectedQuotaGroup === 'all')
                             <p class="pt-1.5 border-t border-stone-100 text-[10.5px] text-stone-500 leading-snug" data-split="lunas">
@@ -1011,9 +1011,16 @@
                     const subP = document.querySelector('[data-stat-sub="paspor"]');
                     if (subP) subP.textContent = `${s.pct_paspor}% aktif berangkat • Belum: ${fmtNum(s.paspor_belum)}`;
                     const subI = document.querySelector('[data-stat-sub="istithaah"]');
-                    if (subI) subI.textContent = `${s.pct_istithaah}% dari rencana berangkat (lolos Dinkes)`;
+                    if (subI) {
+                        const extraI = (s.istithaah_mut_out || 0) > 0 ? ` • Incl. mutasi keluar: ${fmtNum(s.istithaah_all)}` : '';
+                        subI.textContent = `${s.pct_istithaah}% dari rencana berangkat (lolos Dinkes)${extraI}`;
+                    }
                     const subL = document.querySelector('[data-stat-sub="lunas"]');
-                    if (subL) subL.textContent = `${s.pct_lunas}% sudah melunasi di bank penerima`;
+                    if (subL) {
+                        const extraL = ((s.lunas_mut_out || 0) > 0 ? ` • Mutasi keluar: +${fmtNum(s.lunas_mut_out)}` : '')
+                            + ((s.lunas_tunda_batal || 0) > 0 ? ` • Tunda: ${fmtNum(s.lunas_tunda_batal)}` : '');
+                        subL.textContent = `${s.pct_lunas}% sudah melunasi di bank penerima${extraL}`;
+                    }
                     const subV = document.querySelector('[data-stat-sub="visa"]');
                     if (subV) subV.textContent = `${s.pct_visa}% lolos verifikasi & rekam biometrik`;
                     const subR = document.querySelector('[data-stat-sub="ready"]');
