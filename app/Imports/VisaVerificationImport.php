@@ -2,6 +2,7 @@
 
 namespace App\Imports;
 
+use App\Models\MahramMerger;
 use App\Models\Pilgrim;
 use App\Models\PilgrimDocument;
 use App\Models\PilgrimEnrollment;
@@ -35,52 +36,47 @@ class VisaVerificationImport extends BaseSheetImport
             $fullName = $this->sanitizer->cleanText($this->col($row, $map, 'nama'));
             $nikData = $this->sanitizer->cleanNik($this->col($row, $map, 'nik'));
 
+            $pilgrim = Pilgrim::where('no_porsi', $noPorsi)->first();
+            $enrollment = $pilgrim
+                ? PilgrimEnrollment::where('hajj_season_id', $this->hajjSeasonId)
+                    ->where('pilgrim_id', $pilgrim->id)
+                    ->first()
+                : null;
+
+            // File Paspor & Visa HANYA memperbarui jamaah yang sudah terdaftar di Data Jamaah musim ini.
+            // Jangan membuat jamaah URUT_PORSI baru agar penggabungan ke luar kota / porsi luar tidak mengotori kuota.
+            if (! $pilgrim || ! $enrollment) {
+                $isOutboundMerger = MahramMerger::where('hajj_season_id', $this->hajjSeasonId)
+                    ->where('merged_no_porsi', $noPorsi)
+                    ->exists();
+                $reason = $isOutboundMerger
+                    ? 'Dilewati: porsi Penggabungan Mahram/Pendamping ke luar kota (bukan kuota Urut Porsi Kota Pasuruan)'
+                    : 'Dilewati: nomor porsi belum terdaftar di Data Jamaah musim ini (tidak otomatis ditambah ke Urut Porsi)';
+                $this->reconciliation->logAnomaly($this->batch, $rowNumber, $noPorsi, 'OTHER', 'no_porsi', $fullName, $reason);
+                continue;
+            }
+
             if ($nikData['anomaly']) {
                 $this->reconciliation->logAnomaly($this->batch, $rowNumber, $noPorsi, 'INVALID_NIK', 'nik', null, $this->col($row, $map, 'nik'));
             }
 
             if ($this->dryRun) {
-                $existing = Pilgrim::where('no_porsi', $noPorsi)->first();
-                if ($existing) {
-                    $this->batch->increment('updated_rows');
-                } else {
-                    $this->batch->increment('inserted_rows');
-                }
+                $this->batch->increment('updated_rows');
                 continue;
             }
 
-            $pilgrim = Pilgrim::where('no_porsi', $noPorsi)->first();
-            if ($pilgrim) {
-                $updates = [];
-                if ($fullName && ! $pilgrim->passport_name) {
-                    $updates['passport_name'] = $fullName;
-                }
-                if ($nikData['is_valid'] && ! $pilgrim->nik_is_valid) {
-                    $updates['nik'] = $nikData['nik'];
-                    $updates['nik_is_valid'] = true;
-                }
-                if (! empty($updates)) {
-                    $pilgrim->update($updates);
-                }
-                $this->batch->increment('updated_rows');
-            } else {
-                $pilgrim = Pilgrim::create([
-                    'no_porsi' => $noPorsi,
-                    'full_name' => $fullName ?? 'TANPA NAMA',
-                    'passport_name' => $fullName,
-                    'nik' => $nikData['nik'],
-                    'nik_is_valid' => $nikData['is_valid'],
-                    'birth_date' => $this->sanitizer->parseDate($this->col($row, $map, 'tanggal_lahir')),
-                    'city_name' => $this->sanitizer->cleanText($this->col($row, $map, 'kabupaten')) ?? 'KOTA PASURUAN',
-                    'province_name' => $this->sanitizer->cleanText($this->col($row, $map, 'propinsi')) ?? 'JAWA TIMUR',
-                ]);
-                $this->batch->increment('inserted_rows');
+            $updates = [];
+            if ($fullName && ! $pilgrim->passport_name) {
+                $updates['passport_name'] = $fullName;
             }
-
-            $enrollment = PilgrimEnrollment::firstOrCreate(
-                ['hajj_season_id' => $this->hajjSeasonId, 'pilgrim_id' => $pilgrim->id],
-                ['quota_category' => 'URUT_PORSI', 'departure_status' => 'BERANGKAT']
-            );
+            if ($nikData['is_valid'] && ! $pilgrim->nik_is_valid) {
+                $updates['nik'] = $nikData['nik'];
+                $updates['nik_is_valid'] = true;
+            }
+            if (! empty($updates)) {
+                $pilgrim->update($updates);
+            }
+            $this->batch->increment('updated_rows');
 
             $statusLunas = strtoupper((string) $this->sanitizer->cleanText($this->col($row, $map, 'status_lunas')));
             $tglLunas = $this->sanitizer->parseDate($this->col($row, $map, 'tgl_lunas'));
