@@ -447,7 +447,10 @@
                             <div class="h-full rounded-full bg-[#0f6938] transition-all duration-500" data-bar="pct_istithaah" style="width: {{ min(100, $stats['pct_istithaah']) }}%"></div>
                         </div>
                         <p class="text-[11px] text-[#0f6938] font-medium leading-snug" data-stat-sub="istithaah">
-                            {{ $stats['pct_istithaah'] }}% dari rencana berangkat (lolos Dinkes)@if (($stats['istithaah_mut_out'] ?? 0) > 0) &bull; Incl. mutasi keluar: {{ number_format($stats['istithaah_all']) }}@endif
+                            {{ $stats['pct_istithaah'] }}% dari rencana berangkat (lolos Dinkes)
+                            @if (($stats['istithaah_mut_out'] ?? 0) > 0)
+                                &bull; Incl. mutasi keluar: {{ number_format($stats['istithaah_all']) }}
+                            @endif
                         </p>
                         @if ($selectedQuotaGroup === 'all')
                             <p class="pt-1.5 border-t border-stone-100 text-[10.5px] text-stone-500 leading-snug" data-split="istithaah">
@@ -474,7 +477,13 @@
                             <div class="h-full rounded-full bg-gradient-to-r from-[#c9a961] to-[#b8941e] transition-all duration-500" data-bar="pct_lunas" style="width: {{ min(100, $stats['pct_lunas']) }}%"></div>
                         </div>
                         <p class="text-[11px] text-kemenhaj-goldDeep font-medium leading-snug" data-stat-sub="lunas">
-                            {{ $stats['pct_lunas'] }}% sudah melunasi di bank penerima@if (($stats['lunas_mut_out'] ?? 0) > 0) &bull; Mutasi keluar: +{{ number_format($stats['lunas_mut_out']) }}@endif@if (($stats['lunas_tunda_batal'] ?? 0) > 0) &bull; Tunda: {{ number_format($stats['lunas_tunda_batal']) }}@endif
+                            {{ $stats['pct_lunas'] }}% sudah melunasi di bank penerima
+                            @if (($stats['lunas_mut_out'] ?? 0) > 0)
+                                &bull; Mutasi keluar: +{{ number_format($stats['lunas_mut_out']) }}
+                            @endif
+                            @if (($stats['lunas_tunda_batal'] ?? 0) > 0)
+                                &bull; Tunda: {{ number_format($stats['lunas_tunda_batal']) }}
+                            @endif
                         </p>
                         @if ($selectedQuotaGroup === 'all')
                             <p class="pt-1.5 border-t border-stone-100 text-[10.5px] text-stone-500 leading-snug" data-split="lunas">
