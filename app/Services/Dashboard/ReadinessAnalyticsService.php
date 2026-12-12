@@ -2,6 +2,7 @@
 
 namespace App\Services\Dashboard;
 
+use App\Filament\Resources\PilgrimEnrollmentResource;
 use App\Models\HajjSeason;
 use App\Models\PilgrimEnrollment;
 use Illuminate\Database\Eloquent\Builder;
@@ -79,5 +80,42 @@ class ReadinessAnalyticsService
         }
 
         return $query;
+    }
+
+    /**
+     * Bangun URL menuju halaman Monitoring Jamaah dengan seluruh filter Dashboard aktif
+     * ditambah filter khusus kartu yang diklik (klik kartu -> langsung tampil jamaah persis sesuai angka).
+     */
+    public function monitoringUrl(array $dashboardFilters = [], array $extraTableFilters = [], ?string $activeTab = null): string
+    {
+        $tableFilters = [];
+
+        $seasonId = $dashboardFilters['hajj_season_id'] ?? HajjSeason::active()?->id;
+        if (filled($seasonId)) {
+            $tableFilters['hajj_season_id'] = ['value' => (string) $seasonId];
+        }
+
+        if (! empty($dashboardFilters['district_id'])) {
+            $tableFilters['district'] = ['values' => [(string) $dashboardFilters['district_id']]];
+        }
+
+        if (! empty($dashboardFilters['kbihu_id'])) {
+            $tableFilters['kbihu_id'] = ['values' => [(string) $dashboardFilters['kbihu_id']]];
+        }
+
+        if (! empty($dashboardFilters['quota_category'])) {
+            $tableFilters['quota_category'] = ['values' => [(string) $dashboardFilters['quota_category']]];
+        }
+
+        foreach ($extraTableFilters as $key => $val) {
+            $tableFilters[$key] = $val;
+        }
+
+        $params = ['tableFilters' => $tableFilters];
+        if (filled($activeTab)) {
+            $params['activeTab'] = $activeTab;
+        }
+
+        return PilgrimEnrollmentResource::getUrl('index', $params);
     }
 }

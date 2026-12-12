@@ -584,6 +584,17 @@ class PilgrimEnrollmentResource extends Resource
                     ->options(fn () => Kbihu::orderBy('name')->pluck('name', 'id'))
                     ->multiple()
                     ->searchable(),
+                Tables\Filters\SelectFilter::make('quota_category')
+                    ->label('Kategori Kuota')
+                    ->options([
+                        'URUT_PORSI' => 'Urut Porsi',
+                        'LANSIA' => 'Prioritas Lansia',
+                        'LUNAS_TUNDA' => 'Lunas Tunda',
+                        'CADANGAN' => 'Cadangan',
+                        'PENGGABUNGAN_MAHRAM' => 'Penggabungan Mahram',
+                        'PENDAMPING_LANSIA' => 'Pendamping Lansia',
+                    ])
+                    ->multiple(),
                 Tables\Filters\SelectFilter::make('repayment_stage')
                     ->label('Tahap Pelunasan')
                     ->options(function () {
@@ -694,6 +705,47 @@ class PilgrimEnrollmentResource extends Resource
                             }
                         });
                     }),
+                Tables\Filters\SelectFilter::make('passport_collected')
+                    ->label('Pengumpulan Paspor')
+                    ->options([
+                        'SUDAH' => 'Paspor Sudah Terkumpul',
+                        'BELUM' => 'Paspor Belum Terkumpul',
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        $value = $data['value'] ?? null;
+                        if ($value === 'SUDAH') {
+                            return $query->whereHas('document', fn (Builder $d) => $d
+                                ->where('passport_status', 'SUDAH')
+                                ->orWhereNotNull('passport_collected_at')
+                            );
+                        }
+                        if ($value === 'BELUM') {
+                            return $query->where(fn (Builder $sub) => $sub
+                                ->whereDoesntHave('document')
+                                ->orWhereHas('document', fn (Builder $d) => $d
+                                    ->where('passport_status', '!=', 'SUDAH')
+                                    ->whereNull('passport_collected_at')
+                                )
+                            );
+                        }
+
+                        return $query;
+                    }),
+                Tables\Filters\Filter::make('visa_complete')
+                    ->label('Paspor & BioVisa Terima')
+                    ->query(fn (Builder $query): Builder => $query->whereHas('document', fn (Builder $d) => $d
+                        ->where('verification_status', 'TERIMA')
+                        ->where('biovisa_status', 'SUDAH')
+                    )),
+                Tables\Filters\Filter::make('critical_mitigation')
+                    ->label('Mitigasi Kritis & Tinggi Aktif')
+                    ->query(fn (Builder $query): Builder => $query->whereHas('mitigationCases', fn (Builder $m) => $m
+                        ->whereIn('status', ['OPEN', 'IN_PROGRESS', 'WAITING_JAMAAH'])
+                        ->whereIn('severity', ['CRITICAL', 'HIGH'])
+                    )),
+                Tables\Filters\Filter::make('exclude_mutasi_keluar')
+                    ->label('Jamaah Aktif (Tanpa Mutasi Keluar)')
+                    ->query(fn (Builder $query): Builder => $query->notMutatedOut()),
             ])
             ->actions([
                 Tables\Actions\Action::make('view_360')

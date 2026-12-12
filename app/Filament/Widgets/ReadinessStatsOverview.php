@@ -88,36 +88,72 @@ class ReadinessStatsOverview extends BaseWidget
         $lunasDesc = "{$pctLunas}% dari aktif Berangkat"
             . ($lunasExtras !== [] ? ' • ' . implode(' • ', $lunasExtras) : '');
 
+        $cardClickAttrs = [
+            'class' => 'cursor-pointer transition duration-150 hover:ring-2 hover:ring-[#b8941e]/60 hover:shadow-md',
+            'title' => 'Klik untuk membuka daftar jamaah sesuai filter di Monitoring Jamaah',
+        ];
+
         return [
             Stat::make('Jamaah Aktif Siap Berangkat', number_format($berangkat))
                 ->description("Kuota Aktif: {$totalActive} ({$pctBerangkat}%) • Ready: {$readyToFly} • Mutasi Keluar: -{$mutasiKeluar} | Masuk: +{$mutasiMasuk}")
                 ->descriptionIcon('heroicon-m-users')
-                ->color('primary'),
+                ->color('primary')
+                ->url($analytics->monitoringUrl($filters, [
+                    'exclude_mutasi_keluar' => ['isActive' => true],
+                    'departure_status' => ['values' => ['BERANGKAT']],
+                ]))
+                ->extraAttributes($cardClickAttrs),
 
             Stat::make('Pengumpulan Paspor', number_format($pasporTerkumpul))
                 ->description("Aktif Berangkat: {$pasporBerangkatTerkumpul}/{$berangkat} ({$pctPaspor}%) • Belum kumpul: {$pasporBelumBerangkat}")
                 ->descriptionIcon('heroicon-m-document-check')
-                ->color($pctPaspor >= 80 ? 'success' : 'warning'),
+                ->color($pctPaspor >= 80 ? 'success' : 'warning')
+                ->url($analytics->monitoringUrl($filters, [
+                    'exclude_mutasi_keluar' => ['isActive' => true],
+                    'passport_collected' => ['value' => 'SUDAH'],
+                ]))
+                ->extraAttributes($cardClickAttrs),
 
             Stat::make('Memenuhi Istithaah', number_format($istithaah))
                 ->description($istithaahDesc)
                 ->descriptionIcon('heroicon-m-heart')
-                ->color('info'),
+                ->color('info')
+                ->url($analytics->monitoringUrl($filters, [
+                    'exclude_mutasi_keluar' => ['isActive' => true],
+                    'istithaah' => ['values' => ['MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN']],
+                ]))
+                ->extraAttributes($cardClickAttrs),
 
             Stat::make('Sudah Lunas BPIH', number_format($lunas))
                 ->description($lunasDesc)
                 ->descriptionIcon('heroicon-m-banknotes')
-                ->color('success'),
+                ->color('success')
+                ->url($analytics->monitoringUrl($filters, [
+                    'exclude_mutasi_keluar' => ['isActive' => true],
+                    'departure_status' => ['values' => ['BERANGKAT', 'BELUM_KONFIRMASI']],
+                    'payment_status' => ['value' => 'LUNAS'],
+                ]))
+                ->extraAttributes($cardClickAttrs),
 
             Stat::make('Paspor & BioVisa Terima', number_format($visaTerima))
                 ->description('Lolos verifikasi dokumen & BioVisa')
                 ->descriptionIcon('heroicon-m-identification')
-                ->color('success'),
+                ->color('success')
+                ->url($analytics->monitoringUrl($filters, [
+                    'exclude_mutasi_keluar' => ['isActive' => true],
+                    'visa_complete' => ['isActive' => true],
+                ]))
+                ->extraAttributes($cardClickAttrs),
 
             Stat::make('Mitigasi Kritis & Tinggi', number_format($criticalMitigations))
                 ->description('Kasus aktif perlu tindak lanjut segera')
                 ->descriptionIcon('heroicon-m-exclamation-triangle')
-                ->color($criticalMitigations > 0 ? 'danger' : 'success'),
+                ->color($criticalMitigations > 0 ? 'danger' : 'success')
+                ->url($analytics->monitoringUrl($filters, [
+                    'exclude_mutasi_keluar' => ['isActive' => true],
+                    'critical_mitigation' => ['isActive' => true],
+                ]))
+                ->extraAttributes($cardClickAttrs),
         ];
     }
 }
