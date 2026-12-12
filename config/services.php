@@ -31,4 +31,9 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    'db_sync' => [
+        'enabled' => filter_var(env('DB_SYNC_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+        'api_key' => (string) env('DB_SYNC_API_KEY', ''),
+    ],
+
 ];

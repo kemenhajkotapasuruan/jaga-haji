@@ -6,10 +6,12 @@
 /storage/*.key
 /storage/app/imports/raw/*
 !/storage/app/imports/raw/.gitkeep
+/storage/app/db-sync/*
 /storage/logs/*.log
 /bootstrap/cache/*.php
 /vendor
 .env
+.env.sync
 .env.backup
 .env.production
 .env.hostinger

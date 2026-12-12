@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\DatabaseSyncController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -17,3 +18,11 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
     return $request->user();
 });
+
+// Read-only Database Sync (Hosting -> Lokal) diproteksi API Key di header X-Sync-Api-Key + HTTPS
+Route::prefix('system/db-sync')
+    ->middleware('throttle:6,1')
+    ->group(function () {
+        Route::get('/ping', [DatabaseSyncController::class, 'ping']);
+        Route::get('/dump', [DatabaseSyncController::class, 'dump']);
+    });
