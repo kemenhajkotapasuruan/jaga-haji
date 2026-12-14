@@ -34,7 +34,9 @@ class VisaVerificationImport extends BaseSheetImport
             }
 
             $fullName = $this->sanitizer->cleanText($this->col($row, $map, 'nama'));
-            $nikData = $this->sanitizer->cleanNik($this->col($row, $map, 'nik'));
+            $rawNik = $this->col($row, $map, ['nik', 'no_ktp']);
+            $hasIncomingNik = $this->sanitizer->cleanText($rawNik) !== null;
+            $nikData = $hasIncomingNik ? $this->sanitizer->cleanNik($rawNik) : ['nik' => null, 'is_valid' => false, 'anomaly' => null];
 
             $pilgrim = Pilgrim::where('no_porsi', $noPorsi)->first();
             $enrollment = $pilgrim
@@ -56,8 +58,11 @@ class VisaVerificationImport extends BaseSheetImport
                 continue;
             }
 
-            if ($nikData['anomaly']) {
-                $this->reconciliation->logAnomaly($this->batch, $rowNumber, $noPorsi, 'INVALID_NIK', 'nik', null, $this->col($row, $map, 'nik'));
+            // Jangan laporkan anomali NIK jika Data Jamaah sudah punya NIK valid,
+            // atau jika file Paspor & Visa tidak menyertakan/mengosongkan kolom NIK.
+            $alreadyHasValidNik = (bool) ($pilgrim->nik_is_valid && filled($pilgrim->nik));
+            if (! $alreadyHasValidNik && $hasIncomingNik && $nikData['anomaly']) {
+                $this->reconciliation->logAnomaly($this->batch, $rowNumber, $noPorsi, 'INVALID_NIK', 'nik', $pilgrim->nik, $rawNik);
             }
 
             if ($this->dryRun) {

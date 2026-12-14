@@ -34,7 +34,9 @@ class MonitoringImport extends BaseSheetImport
 
             $fullName = $this->sanitizer->cleanText($this->col($row, $map, 'nama'));
             $gender = $this->sanitizer->cleanGender($this->col($row, $map, 'jk'));
-            $nikData = $this->sanitizer->cleanNik($this->col($row, $map, 'no_ktp'));
+            $rawNik = $this->col($row, $map, ['no_ktp', 'nik']);
+            $hasIncomingNik = $this->sanitizer->cleanText($rawNik) !== null;
+            $nikData = $hasIncomingNik ? $this->sanitizer->cleanNik($rawNik) : ['nik' => null, 'is_valid' => false, 'anomaly' => null];
             $phoneData = $this->sanitizer->cleanPhone($this->col($row, $map, 'no_hp'));
             $region = $this->sanitizer->resolveRegion(
                 $this->col($row, $map, 'nama_desa'),
@@ -42,12 +44,13 @@ class MonitoringImport extends BaseSheetImport
             );
             $kbihuData = $this->sanitizer->resolveKbihu($this->col($row, $map, 'kbihu'));
 
-            if ($nikData['anomaly'] && $this->col($row, $map, 'no_ktp')) {
-                $this->reconciliation->logAnomaly($this->batch, $rowNumber, $noPorsi, 'INVALID_NIK', 'nik', null, $this->col($row, $map, 'no_ktp'));
+            $existing = Pilgrim::where('no_porsi', $noPorsi)->first();
+            $alreadyHasValidNik = (bool) ($existing && $existing->nik_is_valid && filled($existing->nik));
+            if (! $alreadyHasValidNik && $hasIncomingNik && $nikData['anomaly']) {
+                $this->reconciliation->logAnomaly($this->batch, $rowNumber, $noPorsi, 'INVALID_NIK', 'nik', $existing?->nik, $rawNik);
             }
 
             if ($this->dryRun) {
-                $existing = Pilgrim::where('no_porsi', $noPorsi)->first();
                 if ($existing) {
                     $this->reconciliation->checkIdentityConflicts($this->batch, $rowNumber, $existing, $fullName, $gender, false);
                     $this->batch->increment('updated_rows');
@@ -57,7 +60,7 @@ class MonitoringImport extends BaseSheetImport
                 continue;
             }
 
-            $pilgrim = Pilgrim::where('no_porsi', $noPorsi)->first();
+            $pilgrim = $existing;
             $attrs = array_filter([
                 'father_name' => $this->sanitizer->cleanText($this->col($row, $map, 'nama_orangtua')),
                 'occupation' => $this->sanitizer->cleanText($this->col($row, $map, 'pekerjaan')),
