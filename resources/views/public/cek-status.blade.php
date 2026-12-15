@@ -125,6 +125,44 @@
                     </div>
                 </div>
 
+                @php
+                    $isApprovedMerger = (isset($merger) && $merger?->status === 'DISETUJUI')
+                        || (in_array($enrollment->quota_category, ['PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'], true) && $enrollment->departure_status === 'BERANGKAT');
+                    $hasPassportCollected = $enrollment->document && ($enrollment->document->passport_status === 'SUDAH' || $enrollment->document->passport_collected_at !== null);
+                    $stage2Range = $enrollment->hajjSeason?->stage2PeriodLabel() ?? 'Pelunasan Tahap II';
+                    $passportDeadlineText = $enrollment->hajjSeason?->passport_deadline
+                        ? \App\Models\HajjSeason::formatDateLong($enrollment->hajjSeason->passport_deadline)
+                        : null;
+                @endphp
+
+                @if ($isApprovedMerger)
+                    <div class="p-4 rounded-xl bg-[#0f6938]/10 border border-[#0f6938]/35 text-xs sm:text-sm text-[#14532d] space-y-2">
+                        <p class="font-bold text-[#0f6938]">
+                            Alhamdulillah, Usulan Penggabungan / Pendampingan Anda DISETUJUI
+                        </p>
+                        <p>
+                            @if (isset($merger) && $merger?->primary_name)
+                                Terhubung dengan <strong>{{ $merger->primary_name }}</strong> (No. Porsi {{ $merger->primary_no_porsi }}).
+                            @endif
+                            Anda berhak mengikuti <strong>Pelunasan Tahap II ({{ $stage2Range }})</strong>.
+                        </p>
+                        @if (! $hasPassportCollected)
+                            <div class="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-900">
+                                <strong>PENTING — SEGERA KUMPULKAN PASPOR:</strong> Paspor Anda belum tercatat terkumpul di Kantor Kementerian Haji dan Umrah Kota Pasuruan. Mohon segera menyerahkan paspor asli{{ $passportDeadlineText ? " paling lambat {$passportDeadlineText}" : '' }} agar proses verifikasi &amp; BioVisa berjalan lancar.
+                            </div>
+                        @else
+                            <p class="text-xs text-[#0f6938] font-medium">
+                                Paspor Anda sudah tercatat terkumpul. Silakan memastikan kelayakan Istithaah kesehatan dan menuntaskan pelunasan Bipih sesuai jadwal Tahap II.
+                            </p>
+                        @endif
+                    </div>
+                @elseif (isset($merger) && $merger?->status === 'DIUSULKAN')
+                    <div class="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs sm:text-sm text-blue-900">
+                        <p class="font-bold mb-1">Status Usulan Penggabungan / Pendampingan: Sedang Diproses</p>
+                        <p>Usulan penggabungan Anda dengan <strong>{{ $merger->primary_name }}</strong> sedang dalam tahap verifikasi. Pantau secara berkala atau hubungi petugas Kemenhaj Kota Pasuruan.</p>
+                    </div>
+                @endif
+
                 @if ($enrollment->isCadangan())
                     <div class="p-4 rounded-xl bg-amber-50 border border-[#c9a961]/50 text-xs sm:text-sm text-[#574217]">
                         <p class="font-bold text-[#7f6113] mb-1">Ketentuan Jamaah Cadangan</p>

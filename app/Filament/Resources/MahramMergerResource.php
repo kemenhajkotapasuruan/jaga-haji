@@ -7,6 +7,7 @@ use App\Models\HajjSeason;
 use App\Models\MahramMerger;
 use App\Models\Pilgrim;
 use App\Models\PilgrimEnrollment;
+use App\Services\Notification\WhatsappGatewayService;
 use App\Services\Workflow\MahramWorkflowService;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -15,6 +16,7 @@ use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 class MahramMergerResource extends Resource
 {
@@ -50,6 +52,11 @@ class MahramMergerResource extends Resource
     public static function canDelete(\Illuminate\Database\Eloquent\Model $record): bool
     {
         return auth()->user()?->canManageOperations() ?? false;
+    }
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->with(['hajjSeason', 'primaryPilgrim', 'mergedPilgrim']);
     }
 
     public static function form(Form $form): Form
@@ -222,6 +229,22 @@ class MahramMergerResource extends Resource
                         'DITOLAK' => 'danger',
                         default => 'warning',
                     }),
+                Tables\Columns\TextColumn::make('passport_progress')
+                    ->label('Paspor Penggabung')
+                    ->badge()
+                    ->getStateUsing(function (MahramMerger $record): string {
+                        if (app(MahramWorkflowService::class)->isOutboundToOtherCity($record)) {
+                            return 'Luar Kota';
+                        }
+                        $ctx = app(WhatsappGatewayService::class)->resolveMergerContext($record);
+
+                        return $ctx['has_passport'] ? 'Sudah Terkumpul' : 'Belum Kumpul';
+                    })
+                    ->color(fn (string $state) => match ($state) {
+                        'Sudah Terkumpul' => 'success',
+                        'Belum Kumpul' => 'warning',
+                        default => 'gray',
+                    }),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('direction_scope')
@@ -258,30 +281,147 @@ class MahramMergerResource extends Resource
                     ->icon('heroicon-m-check-circle')
                     ->color('success')
                     ->visible(fn (MahramMerger $record) => $record->status === 'DIUSULKAN' && (auth()->user()?->canManageOperations() ?? false))
-                    ->requiresConfirmation()
+                    ->modalHeading('Setujui Usulan Penggabungan / Pendampingan')
                     ->modalDescription(function (MahramMerger $record) {
                         if (app(MahramWorkflowService::class)->isOutboundToOtherCity($record)) {
                             return 'Usulan penggabungan ke luar kota akan ditandai DISETUJUI sebagai arsip layanan dan TIDAK dimasukkan ke Data Monitoring maupun Data Jamaah Kota Pasuruan.';
                         }
-                        $season = $record->hajjSeason ?? \App\Models\HajjSeason::active();
-                        $siskoh = $season?->stage2_doc_deadline ? \App\Models\HajjSeason::formatDateShort($season->stage2_doc_deadline) : 'batas SE';
+                        $season = $record->hajjSeason ?? HajjSeason::active();
+                        $siskoh = $season?->stage2_doc_deadline ? HajjSeason::formatDateShort($season->stage2_doc_deadline) : 'batas SE';
                         $stage2 = $season ? $season->stage2PeriodLabel() : 'jadwal Tahap II';
+                        $ctx = app(WhatsappGatewayService::class)->resolveMergerContext($record);
+                        $pasporNote = $ctx['has_passport']
+                            ? 'Status paspor penggabung: SUDAH terkumpul.'
+                            : 'Status paspor penggabung: BELUM terkumpul (pesan WA otomatis mengingatkan segera kumpul paspor).';
 
-                        return "Porsi Gabung/Pendamping akan otomatis diaktifkan pada Pelunasan Tahap II (entri SISKOHAT maks. {$siskoh}, pelunasan {$stage2}) dan disatukan dalam Kelompok Keluarga agar tetap 1 Kloter.";
+                        return "Porsi Gabung/Pendamping akan aktif pada Pelunasan Tahap II (entri SISKOHAT maks. {$siskoh}, pelunasan {$stage2}) & disatukan 1 Kloter. {$pasporNote}";
                     })
-                    ->action(function (MahramMerger $record) {
+                    ->form(function (MahramMerger $record): array {
+                        if (app(MahramWorkflowService::class)->isOutboundToOtherCity($record)) {
+                            return [];
+                        }
+                        $ctx = app(WhatsappGatewayService::class)->resolveMergerContext($record);
+
+                        return [
+                            Forms\Components\Toggle::make('send_whatsapp')
+                                ->label('Sekaligus kirim notifikasi WhatsApp ke Jamaah Penggabung (Antrean Anti-Ban)')
+                                ->default(true)
+                                ->live(),
+                            Forms\Components\TextInput::make('override_phone')
+                                ->label('No. HP / WhatsApp Jamaah Penggabung')
+                                ->placeholder('Contoh: 081234567890')
+                                ->default($ctx['phone'])
+                                ->helperText('Jika kosong atau kurang tepat, silakan isi di sini — otomatis tersimpan ke Data Jamaah.')
+                                ->visible(fn (Forms\Get $get) => (bool) $get('send_whatsapp')),
+                        ];
+                    })
+                    ->action(function (MahramMerger $record, array $data) {
                         $record->update([
                             'status' => 'DISETUJUI',
                             'approved_at' => now(),
                             'approved_by' => auth()->user()?->name,
                         ]);
-                        $res = app(MahramWorkflowService::class)->syncMerger($record->fresh());
+                        $fresh = $record->fresh();
+                        $res = app(MahramWorkflowService::class)->syncMerger($fresh);
+                        $messages = $res['actions'];
+
+                        if (! ($res['is_outbound'] ?? false) && ! empty($data['send_whatsapp'])) {
+                            $wa = app(WhatsappGatewayService::class)->enqueueMergerApprovalNotification(
+                                $fresh,
+                                $data['override_phone'] ?? null,
+                                null,
+                                auth()->id()
+                            );
+                            if ($wa['queued']) {
+                                $pasporInfo = $wa['has_passport'] ? 'info persetujuan Tahap II' : 'info persetujuan + pengingat segera kumpul paspor';
+                                $messages[] = "WA ({$pasporInfo}) masuk antrean Anti-Ban ke {$wa['phone']} (jadwal {$wa['scheduled_at']->format('d/m H:i')}).";
+                            } elseif ($wa['error']) {
+                                $messages[] = "WA belum terkirim: {$wa['error']}";
+                            }
+                        }
+
                         Notification::make()
                             ->title(($res['is_outbound'] ?? false) ? 'Usulan ke Luar Kota Disetujui (Arsip)' : 'Usulan Disetujui & Tahap II Aktif')
-                            ->body(implode(' ', $res['actions']))
+                            ->body(implode(' ', $messages))
                             ->success()
                             ->send();
                     }),
+                Tables\Actions\Action::make('send_wa_approval')
+                    ->label('Kirim WA')
+                    ->icon('heroicon-m-chat-bubble-left-right')
+                    ->color('info')
+                    ->visible(fn (MahramMerger $record) => $record->status === 'DISETUJUI'
+                        && ! app(MahramWorkflowService::class)->isOutboundToOtherCity($record)
+                        && (auth()->user()?->canManageOperations() ?? false))
+                    ->modalHeading('Kirim Notifikasi WA Persetujuan Penggabungan')
+                    ->modalDescription(function (MahramMerger $record) {
+                        $ctx = app(WhatsappGatewayService::class)->resolveMergerContext($record);
+
+                        return $ctx['has_passport']
+                            ? "Paspor {$record->merged_name} sudah tercatat terkumpul. Pesan berisi pemberitahuan persetujuan Pelunasan Tahap II."
+                            : "PERHATIAN: Paspor {$record->merged_name} BELUM tercatat terkumpul. Pesan otomatis mengingatkan agar segera mengumpulkan paspor asli.";
+                    })
+                    ->form(function (MahramMerger $record): array {
+                        $waSvc = app(WhatsappGatewayService::class);
+                        $ctx = $waSvc->resolveMergerContext($record);
+                        $defaultMsg = $waSvc->buildMergerApprovalMessage($record, $ctx['enrollment'], true);
+
+                        return [
+                            Forms\Components\TextInput::make('override_phone')
+                                ->label('No. HP / WhatsApp Jamaah Penggabung')
+                                ->placeholder('Contoh: 081234567890')
+                                ->default($ctx['phone'])
+                                ->required()
+                                ->helperText('Jika nomor baru diisi, otomatis ikut disimpan ke profil Data Jamaah.'),
+                            Forms\Components\Textarea::make('message')
+                                ->label('Isi Pesan WhatsApp (Dapat Diedit)')
+                                ->default($defaultMsg)
+                                ->rows(8)
+                                ->required(),
+                        ];
+                    })
+                    ->modalSubmitActionLabel('Masukkan ke Antrean WA (Anti-Ban)')
+                    ->action(function (MahramMerger $record, array $data) {
+                        $wa = app(WhatsappGatewayService::class)->enqueueMergerApprovalNotification(
+                            $record,
+                            $data['override_phone'] ?? null,
+                            $data['message'] ?? null,
+                            auth()->id()
+                        );
+
+                        if ($wa['queued']) {
+                            Notification::make()
+                                ->title('Notifikasi WA Masuk Antrean Anti-Ban')
+                                ->body("Pesan ke {$record->merged_name} ({$wa['phone']}) dijadwalkan pukul {$wa['scheduled_at']->format('d/m H:i:s')} WIB. Pantau status di menu WhatsApp & Pengingat.")
+                                ->success()
+                                ->send();
+                        } else {
+                            Notification::make()
+                                ->title('Gagal Menjadwalkan WA')
+                                ->body($wa['error'] ?? 'Terjadi kendala saat menjadwalkan pesan.')
+                                ->danger()
+                                ->send();
+                        }
+                    }),
+                Tables\Actions\Action::make('open_wa_web')
+                    ->label('WA Web')
+                    ->icon('heroicon-m-arrow-top-right-on-square')
+                    ->color('gray')
+                    ->visible(function (MahramMerger $record): bool {
+                        if ($record->status !== 'DISETUJUI' || app(MahramWorkflowService::class)->isOutboundToOtherCity($record)) {
+                            return false;
+                        }
+                        $ctx = app(WhatsappGatewayService::class)->resolveMergerContext($record);
+
+                        return filled($ctx['phone']) && strlen(app(WhatsappGatewayService::class)->normalizePhone((string) $ctx['phone'])) >= 10;
+                    })
+                    ->url(function (MahramMerger $record): string {
+                        $waSvc = app(WhatsappGatewayService::class);
+                        $ctx = $waSvc->resolveMergerContext($record);
+                        $msg = $waSvc->buildMergerApprovalMessage($record, $ctx['enrollment'], false);
+
+                        return $waSvc->buildWaMeUrl((string) $ctx['phone'], $msg);
+                    }, shouldOpenInNewTab: true),
                 Tables\Actions\Action::make('reject')
                     ->label('Tolak')
                     ->icon('heroicon-m-x-circle')
@@ -313,6 +453,49 @@ class MahramMergerResource extends Resource
                         }
                     }),
                 Tables\Actions\DeleteAction::make(),
+            ])
+            ->bulkActions([
+                Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('bulk_send_wa_approved')
+                        ->label('Kirim WA Persetujuan & Pengingat Paspor')
+                        ->icon('heroicon-o-chat-bubble-left-right')
+                        ->color('success')
+                        ->visible(fn () => auth()->user()?->canManageOperations() ?? false)
+                        ->requiresConfirmation()
+                        ->modalHeading('Kirim WA Persetujuan Penggabungan (Massal Anti-Ban)')
+                        ->modalDescription('Hanya usulan berstatus DISETUJUI (tujuan Kota Pasuruan) dengan nomor HP valid yang dimasukkan ke antrean Anti-Ban. Pesan otomatis menyertakan imbauan kumpul paspor bagi yang belum mengumpulkan paspor.')
+                        ->action(function (Collection $records) {
+                            $workflow = app(MahramWorkflowService::class);
+                            $waSvc = app(WhatsappGatewayService::class);
+                            $queued = 0;
+                            $needPassport = 0;
+                            $skippedStatus = 0;
+                            $skippedNoPhone = 0;
+
+                            foreach ($records as $record) {
+                                if ($record->status !== 'DISETUJUI' || $workflow->isOutboundToOtherCity($record)) {
+                                    $skippedStatus++;
+                                    continue;
+                                }
+                                $res = $waSvc->enqueueMergerApprovalNotification($record, null, null, auth()->id());
+                                if ($res['queued']) {
+                                    $queued++;
+                                    if (! $res['has_passport']) {
+                                        $needPassport++;
+                                    }
+                                } else {
+                                    $skippedNoPhone++;
+                                }
+                            }
+
+                            Notification::make()
+                                ->title("Antrean WA Persetujuan: {$queued} Pesan Dijadwalkan")
+                                ->body("Termasuk pengingat segera kumpul paspor: {$needPassport} jamaah. Dilewati (belum disetujui/luar kota): {$skippedStatus} • Tanpa HP valid/kuota penuh: {$skippedNoPhone}.")
+                                ->color($queued > 0 ? 'success' : 'warning')
+                                ->send();
+                        })
+                        ->deselectRecordsAfterCompletion(),
+                ]),
             ]);
     }
 

@@ -3,6 +3,8 @@
 namespace App\Services\Notification;
 
 use App\Models\HajjSeason;
+use App\Models\MahramMerger;
+use App\Models\Pilgrim;
 use App\Models\PilgrimEnrollment;
 use App\Models\WhatsappBroadcastLog;
 use App\Models\WhatsappSetting;
@@ -13,6 +15,9 @@ use Illuminate\Support\Facades\Http;
 class WhatsappGatewayService
 {
     public const MAX_CONSECUTIVE_FAILURES = 3;
+
+    /** @var array<int, array{pilgrim: ?Pilgrim, enrollment: ?PilgrimEnrollment, has_passport: bool, phone: ?string}> */
+    protected static array $mergerContextCache = [];
 
     public function normalizePhone(string $phone): string
     {
@@ -326,8 +331,219 @@ class WhatsappGatewayService
             'MITIGASI_KRITIS' => $query
                 ->whereHas('openMitigationCases', fn ($q) => $q->whereIn('severity', ['CRITICAL', 'HIGH']))
                 ->get(),
+            'PENGGABUNGAN_DISETUJUI' => $this->scopeApprovedMergerQuery($query, $seasonId)->get(),
+            'PENGGABUNGAN_BELUM_PASPOR' => $this->scopeApprovedMergerQuery($query, $seasonId)
+                ->where(fn ($sub) => $sub
+                    ->whereDoesntHave('document')
+                    ->orWhereHas('document', fn ($d) => $d->where('passport_status', '!=', 'SUDAH')->whereNull('passport_collected_at'))
+                )
+                ->get(),
             default => collect(),
         };
+    }
+
+    protected function scopeApprovedMergerQuery($query, int $seasonId)
+    {
+        $approvedMergedPorsi = MahramMerger::where('hajj_season_id', $seasonId)
+            ->where('status', 'DISETUJUI')
+            ->pluck('merged_no_porsi')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        return $query->where(function ($sub) use ($approvedMergedPorsi) {
+            if ($approvedMergedPorsi !== []) {
+                $sub->whereHas('pilgrim', fn ($p) => $p->whereIn('no_porsi', $approvedMergedPorsi));
+            }
+            $sub->orWhere(function ($q) {
+                $q->whereIn('quota_category', ['PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'])
+                    ->where('departure_status', 'BERANGKAT');
+            });
+        });
+    }
+
+    public function hasCollectedPassport(?PilgrimEnrollment $enrollment): bool
+    {
+        $doc = $enrollment?->document;
+
+        return $doc !== null && ($doc->passport_status === 'SUDAH' || $doc->passport_collected_at !== null);
+    }
+
+    /**
+     * @return array{pilgrim: ?Pilgrim, enrollment: ?PilgrimEnrollment, has_passport: bool, phone: ?string}
+     */
+    public function resolveMergerContext(MahramMerger $merger, bool $fresh = false): array
+    {
+        if (! $fresh && $merger->id && isset(self::$mergerContextCache[$merger->id])) {
+            return self::$mergerContextCache[$merger->id];
+        }
+
+        $pilgrim = $merger->mergedPilgrim
+            ?? ($merger->merged_no_porsi ? Pilgrim::where('no_porsi', $merger->merged_no_porsi)->first() : null);
+
+        $enrollment = null;
+        if ($pilgrim) {
+            $enrollment = PilgrimEnrollment::with(['hajjSeason', 'document', 'kbihu', 'payment'])
+                ->where('hajj_season_id', $merger->hajj_season_id)
+                ->where('pilgrim_id', $pilgrim->id)
+                ->first();
+        }
+
+        $ctx = [
+            'pilgrim' => $pilgrim,
+            'enrollment' => $enrollment,
+            'has_passport' => $this->hasCollectedPassport($enrollment),
+            'phone' => $pilgrim?->phone_mobile,
+        ];
+
+        if ($merger->id) {
+            self::$mergerContextCache[$merger->id] = $ctx;
+        }
+
+        return $ctx;
+    }
+
+    public function buildWaMeUrl(string $phone, string $message): string
+    {
+        $normalized = $this->normalizePhone($phone);
+
+        return 'https://wa.me/' . $normalized . '?text=' . rawurlencode($message);
+    }
+
+    public function buildMergerApprovalMessage(MahramMerger $merger, ?PilgrimEnrollment $enrollment = null, bool $appendFooter = true): string
+    {
+        $season = $merger->hajjSeason ?? $enrollment?->hajjSeason ?? HajjSeason::active();
+        $stage2Range = $season ? $season->stage2PeriodLabel() : 'jadwal Pelunasan Tahap II';
+        $hoursTxt = $season?->repayment_hours ? " ({$season->repayment_hours})" : '';
+        $passportDeadlineTxt = $season?->passport_deadline
+            ? ' paling lambat ' . HajjSeason::formatDateLong($season->passport_deadline)
+            : '';
+
+        $jenisLabel = match ($merger->merger_type) {
+            'MAHRAM_SUAMI_ISTRI' => 'Penggabungan Mahram (Suami/Istri)',
+            'MAHRAM_ORTU_ANAK' => 'Penggabungan Mahram (Orang Tua/Anak)',
+            'LANSIA_ANAK_KANDUNG' => 'Pendampingan Lansia',
+            default => 'Penggabungan / Pendampingan',
+        };
+
+        $hasPassport = $this->hasCollectedPassport($enrollment);
+        $partnerInfo = $merger->primary_name
+            ? " dengan {$merger->primary_name} (No. Porsi {$merger->primary_no_porsi})"
+            : '';
+
+        if (! $hasPassport) {
+            $template = "{Assalamu'alaikum|Assalamu'alaikum Wr. Wb.} {Bapak/Ibu|Yth. Bapak/Ibu} {nama} (No. Porsi {no_porsi}),\n\n"
+                . "Alhamdulillah, usulan {$jenisLabel} Anda{$partnerInfo} telah *DISETUJUI* dan masuk daftar Pelunasan Tahap II (*{$stage2Range}*{$hoursTxt}).\n\n"
+                . "*PENGINGAT PASPOR:*\n"
+                . "Berdasarkan data kami, paspor Anda *BELUM tercatat terkumpul*. Mohon *SEGERA mengumpulkan paspor asli* ke Kantor Kementerian Haji dan Umrah Kota Pasuruan{$passportDeadlineTxt} agar proses verifikasi dan BioVisa tidak tertunda.\n\n"
+                . 'Terima kasih.';
+        } else {
+            $template = "{Assalamu'alaikum|Assalamu'alaikum Wr. Wb.} {Bapak/Ibu|Yth. Bapak/Ibu} {nama} (No. Porsi {no_porsi}),\n\n"
+                . "Alhamdulillah, usulan {$jenisLabel} Anda{$partnerInfo} telah *DISETUJUI* dan masuk daftar Pelunasan Tahap II (*{$stage2Range}*{$hoursTxt}).\n\n"
+                . "Paspor Anda sudah tercatat terkumpul di sistem kami. Mohon memastikan Istithaah kesehatan terpenuhi dan menyelesaikan pelunasan Bipih pada jadwal Tahap II.\n\n"
+                . 'Terima kasih.';
+        }
+
+        $setting = WhatsappSetting::current();
+
+        return $this->renderTemplate($template, [
+            '{nama}' => (string) ($merger->merged_name ?: $enrollment?->pilgrim?->full_name ?: 'Jamaah'),
+            '{no_porsi}' => (string) ($merger->merged_no_porsi ?: $enrollment?->pilgrim?->no_porsi ?: '-'),
+            '{deadline}' => $season?->passport_deadline?->format('d/m/Y') ?? $stage2Range,
+            '{kecamatan}' => (string) ($enrollment?->pilgrim?->district?->name ?? 'Kota Pasuruan'),
+            '{kbihu}' => (string) ($enrollment?->kbihu?->name ?? 'Mandiri'),
+        ], $appendFooter && (bool) $setting->append_opt_in_footer);
+    }
+
+    /**
+     * Masukkan notifikasi persetujuan penggabungan (+ pengingat paspor otomatis) untuk 1 usulan ke antrean Anti-Ban.
+     *
+     * @return array{queued: bool, phone: ?string, has_passport: bool, scheduled_at: ?Carbon, message: string, wa_me_url: ?string, error: ?string}
+     */
+    public function enqueueMergerApprovalNotification(
+        MahramMerger $merger,
+        ?string $overridePhone = null,
+        ?string $customMessage = null,
+        ?int $userId = null
+    ): array {
+        $ctx = $this->resolveMergerContext($merger);
+        $pilgrim = $ctx['pilgrim'];
+        $enrollment = $ctx['enrollment'];
+        $hasPassport = $ctx['has_passport'];
+
+        $rawPhone = trim((string) ($overridePhone ?: $ctx['phone'] ?: ''));
+        $normalizedPhone = $rawPhone !== '' ? $this->normalizePhone($rawPhone) : '';
+        $message = trim((string) $customMessage) !== ''
+            ? trim((string) $customMessage)
+            : $this->buildMergerApprovalMessage($merger, $enrollment, true);
+
+        if (strlen($normalizedPhone) < 10) {
+            return [
+                'queued' => false,
+                'phone' => null,
+                'has_passport' => $hasPassport,
+                'scheduled_at' => null,
+                'message' => $message,
+                'wa_me_url' => null,
+                'error' => "Nomor HP/WA jamaah {$merger->merged_name} ({$merger->merged_no_porsi}) belum diisi atau tidak valid.",
+            ];
+        }
+
+        // Jika operator mengisikan nomor HP baru yang valid, simpan juga ke profil jamaah
+        if ($pilgrim && $overridePhone && ($pilgrim->phone_mobile !== $normalizedPhone || ! $pilgrim->phone_is_valid)) {
+            $pilgrim->update([
+                'phone_mobile' => $normalizedPhone,
+                'phone_is_valid' => true,
+            ]);
+        }
+
+        $setting = WhatsappSetting::current();
+        $dailyLimit = max(1, (int) $setting->daily_limit);
+        $dailyUsed = $this->getDailySentCount() + $this->getQueuedCount();
+        if ($dailyUsed >= $dailyLimit) {
+            return [
+                'queued' => false,
+                'phone' => $normalizedPhone,
+                'has_passport' => $hasPassport,
+                'scheduled_at' => null,
+                'message' => $message,
+                'wa_me_url' => $this->buildWaMeUrl($normalizedPhone, $message),
+                'error' => "Kuota harian Anti-Ban sudah penuh ({$dailyUsed}/{$dailyLimit}). Gunakan tombol WA Web atau lanjutkan besok.",
+            ];
+        }
+
+        $minDelay = max(3, (int) $setting->min_delay_seconds);
+        $maxDelay = max($minDelay, (int) $setting->max_delay_seconds);
+        $lastQueuedTime = WhatsappBroadcastLog::where('status', 'QUEUED')->max('scheduled_at');
+        $scheduledAt = $lastQueuedTime
+            ? Carbon::parse($lastQueuedTime)->addSeconds(random_int($minDelay, $maxDelay))
+            : now()->addSeconds(2);
+        $scheduledAt = $this->adjustToWorkingWindow($scheduledAt, $setting);
+
+        $category = $hasPassport ? 'PENGGABUNGAN_DISETUJUI' : 'PENGGABUNGAN_BELUM_PASPOR';
+
+        WhatsappBroadcastLog::create([
+            'user_id' => $userId ?? auth()->id(),
+            'enrollment_id' => $enrollment?->id,
+            'recipient_name' => $merger->merged_name ?: ($pilgrim?->full_name ?? 'Jamaah Penggabung'),
+            'recipient_phone' => $normalizedPhone,
+            'category' => $category,
+            'message' => $message,
+            'status' => 'QUEUED',
+            'provider_response' => 'Menunggu antrean Anti-Ban (jadwal: ' . $scheduledAt->format('d/m H:i:s') . ')',
+            'scheduled_at' => $scheduledAt,
+        ]);
+
+        return [
+            'queued' => true,
+            'phone' => $normalizedPhone,
+            'has_passport' => $hasPassport,
+            'scheduled_at' => $scheduledAt,
+            'message' => $message,
+            'wa_me_url' => $this->buildWaMeUrl($normalizedPhone, $message),
+            'error' => null,
+        ];
     }
 
     /**
@@ -492,23 +708,49 @@ class WhatsappGatewayService
 
             $deadline = match ($segment) {
                 'BELUM_LUNAS' => $season?->repayment_deadline?->format('d/m/Y') ?? 'jadwal penutupan',
-                'BELUM_PASPOR' => $season?->passport_deadline?->format('d/m/Y') ?? 'jadwal pengumpulan',
+                'BELUM_PASPOR', 'PENGGABUNGAN_BELUM_PASPOR', 'PENGGABUNGAN_DISETUJUI' => $season?->passport_deadline?->format('d/m/Y') ?? 'jadwal pengumpulan',
                 default => '-',
             };
 
-            $template = $customMessage ?: match ($segment) {
-                'BELUM_LUNAS' => (string) $setting->repayment_reminder_template,
-                'BELUM_PASPOR' => (string) $setting->passport_reminder_template,
-                default => "{Assalamu'alaikum|Assalamu'alaikum Wr. Wb.} {Bapak/Ibu|Yth. Bapak/Ibu} {nama} (No. Porsi {no_porsi}), terdapat catatan mitigasi prioritas pada berkas haji Anda. Mohon segera berkoordinasi dengan Kemenhaj Kota Pasuruan / KBIHU.",
-            };
+            if (! $customMessage && in_array($segment, ['PENGGABUNGAN_DISETUJUI', 'PENGGABUNGAN_BELUM_PASPOR'], true)) {
+                $merger = MahramMerger::with('hajjSeason')
+                    ->where('hajj_season_id', $seasonId)
+                    ->where('merged_no_porsi', $pilgrim->no_porsi)
+                    ->latest('id')
+                    ->first();
 
-            $rendered = $this->renderTemplate($template, [
-                '{nama}' => (string) $pilgrim->full_name,
-                '{no_porsi}' => (string) $pilgrim->no_porsi,
-                '{deadline}' => $deadline,
-                '{kecamatan}' => (string) ($pilgrim->district?->name ?? 'Kota Pasuruan'),
-                '{kbihu}' => (string) ($enr->kbihu?->name ?? 'Mandiri'),
-            ], (bool) $setting->append_opt_in_footer);
+                if ($merger) {
+                    $rendered = $this->buildMergerApprovalMessage($merger, $enr, true);
+                } else {
+                    $hasPassport = $this->hasCollectedPassport($enr);
+                    $stage2Range = $season ? $season->stage2PeriodLabel() : 'Pelunasan Tahap II';
+                    $fallbackTpl = ! $hasPassport
+                        ? "{Assalamu'alaikum|Assalamu'alaikum Wr. Wb.} {Bapak/Ibu|Yth. Bapak/Ibu} {nama} (No. Porsi {no_porsi}), Alhamdulillah usulan penggabungan/pendampingan Anda telah DISETUJUI (Pelunasan Tahap II: {$stage2Range}). Paspor Anda BELUM tercatat terkumpul — mohon SEGERA mengumpulkan paspor asli ke Kantor Kemenhaj Kota Pasuruan (batas {deadline})."
+                        : "{Assalamu'alaikum|Assalamu'alaikum Wr. Wb.} {Bapak/Ibu|Yth. Bapak/Ibu} {nama} (No. Porsi {no_porsi}), Alhamdulillah usulan penggabungan/pendampingan Anda telah DISETUJUI (Pelunasan Tahap II: {$stage2Range}). Paspor Anda sudah tercatat terkumpul, silakan lanjutkan proses Istithaah & Pelunasan Tahap II.";
+
+                    $rendered = $this->renderTemplate($fallbackTpl, [
+                        '{nama}' => (string) $pilgrim->full_name,
+                        '{no_porsi}' => (string) $pilgrim->no_porsi,
+                        '{deadline}' => $deadline,
+                        '{kecamatan}' => (string) ($pilgrim->district?->name ?? 'Kota Pasuruan'),
+                        '{kbihu}' => (string) ($enr->kbihu?->name ?? 'Mandiri'),
+                    ], (bool) $setting->append_opt_in_footer);
+                }
+            } else {
+                $template = $customMessage ?: match ($segment) {
+                    'BELUM_LUNAS' => (string) $setting->repayment_reminder_template,
+                    'BELUM_PASPOR' => (string) $setting->passport_reminder_template,
+                    default => "{Assalamu'alaikum|Assalamu'alaikum Wr. Wb.} {Bapak/Ibu|Yth. Bapak/Ibu} {nama} (No. Porsi {no_porsi}), terdapat catatan mitigasi prioritas pada berkas haji Anda. Mohon segera berkoordinasi dengan Kemenhaj Kota Pasuruan / KBIHU.",
+                };
+
+                $rendered = $this->renderTemplate($template, [
+                    '{nama}' => (string) $pilgrim->full_name,
+                    '{no_porsi}' => (string) $pilgrim->no_porsi,
+                    '{deadline}' => $deadline,
+                    '{kecamatan}' => (string) ($pilgrim->district?->name ?? 'Kota Pasuruan'),
+                    '{kbihu}' => (string) ($enr->kbihu?->name ?? 'Mandiri'),
+                ], (bool) $setting->append_opt_in_footer);
+            }
 
             if ($queued > 0) {
                 $stepSeconds = random_int($minDelay, $maxDelay);

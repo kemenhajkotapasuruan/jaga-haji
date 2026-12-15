@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\MahramMerger;
 use App\Models\Pilgrim;
 use Illuminate\Http\Request;
 
@@ -40,10 +41,15 @@ class PublicStatusController extends Controller
         }
 
         $enrollment = $pilgrim->enrollments->first();
+        $merger = MahramMerger::where('merged_no_porsi', $pilgrim->no_porsi)
+            ->when($enrollment?->hajj_season_id, fn ($q, $sid) => $q->where('hajj_season_id', $sid))
+            ->latest('id')
+            ->first();
 
         return view('public.cek-status', [
             'pilgrim' => $pilgrim,
             'enrollment' => $enrollment,
+            'merger' => $merger,
         ]);
     }
 }
