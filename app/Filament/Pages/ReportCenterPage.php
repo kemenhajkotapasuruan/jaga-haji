@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Models\District;
 use App\Models\HajjSeason;
 use App\Models\Kbihu;
+use App\Models\MahramMerger;
 use App\Services\Reports\ReportDataService;
 use Filament\Forms;
 use Filament\Forms\Concerns\InteractsWithForms;
@@ -112,6 +113,9 @@ class ReportCenterPage extends Page implements HasForms
         $regionRows = $service->getRegionRecap($filters);
         $mitigationCases = $service->getMitigationList($filters);
 
+        $seasonId = $filters['hajj_season_id'] ?? HajjSeason::active()?->id;
+        $mergerQuery = MahramMerger::query()->when($seasonId, fn ($q, $sid) => $q->where('hajj_season_id', $sid));
+
         return [
             'kbihu_rows' => $kbihuRows,
             'region_count' => $regionRows->count(),
@@ -119,6 +123,8 @@ class ReportCenterPage extends Page implements HasForms
             'total_lunas' => $kbihuRows->sum('lunas'),
             'total_mitigation' => $mitigationCases->count(),
             'critical_mitigation' => $mitigationCases->where('severity', 'CRITICAL')->count(),
+            'total_mergers' => (clone $mergerQuery)->count(),
+            'approved_mergers' => (clone $mergerQuery)->where('status', 'DISETUJUI')->count(),
         ];
     }
 }

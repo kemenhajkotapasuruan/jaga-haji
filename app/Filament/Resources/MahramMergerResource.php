@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Exports\MahramMergerExport;
 use App\Filament\Resources\MahramMergerResource\Pages;
 use App\Models\HajjSeason;
 use App\Models\MahramMerger;
@@ -17,6 +18,7 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Maatwebsite\Excel\Facades\Excel;
 
 class MahramMergerResource extends Resource
 {
@@ -454,8 +456,33 @@ class MahramMergerResource extends Resource
                     }),
                 Tables\Actions\DeleteAction::make(),
             ])
+            ->headerActions([
+                Tables\Actions\Action::make('export_excel')
+                    ->label('Ekspor Excel (.xlsx)')
+                    ->icon('heroicon-o-arrow-down-tray')
+                    ->color('success')
+                    ->action(function ($livewire) {
+                        $records = $livewire->getTableQueryForExport()
+                            ->with(['hajjSeason', 'primaryPilgrim', 'mergedPilgrim'])
+                            ->get();
+
+                        $filename = 'penggabungan-pendampingan-' . now()->format('Ymd-His') . '.xlsx';
+
+                        return Excel::download(new MahramMergerExport($records), $filename);
+                    }),
+            ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('bulk_export_excel')
+                        ->label('Ekspor Excel Terpilih (.xlsx)')
+                        ->icon('heroicon-o-arrow-down-tray')
+                        ->color('success')
+                        ->action(function (Collection $records) {
+                            $records->loadMissing(['hajjSeason', 'primaryPilgrim', 'mergedPilgrim']);
+                            $filename = 'penggabungan-pendampingan-terpilih-' . now()->format('Ymd-His') . '.xlsx';
+
+                            return Excel::download(new MahramMergerExport($records), $filename);
+                        }),
                     Tables\Actions\BulkAction::make('bulk_send_wa_approved')
                         ->label('Kirim WA Persetujuan & Pengingat Paspor')
                         ->icon('heroicon-o-chat-bubble-left-right')

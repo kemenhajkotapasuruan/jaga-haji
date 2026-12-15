@@ -88,6 +88,23 @@
                     </x-filament::button>
                 </div>
             </x-filament::section>
+
+            {{-- Card 5: Penggabungan Mahram & Pendampingan --}}
+            <x-filament::section class="md:col-span-2">
+                <x-slot name="heading">5. Daftar Penggabungan Mahram &amp; Pendampingan Lansia</x-slot>
+                <x-slot name="description">
+                    Ekspor seluruh usulan penggabungan/pendampingan lengkap dengan Porsi Awal, Porsi Gabung, No. HP/WA, Arah, Status Usulan, Istithaah, Pelunasan, dan Status Pengumpulan Paspor.
+                </x-slot>
+                <div class="flex items-center justify-between text-sm text-gray-600 dark:text-gray-300 mb-4">
+                    <span>Total Usulan: <strong>{{ number_format($summary['total_mergers']) }} Pengajuan</strong></span>
+                    <span class="text-emerald-600 font-semibold">Disetujui: {{ number_format($summary['approved_mergers']) }}</span>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <x-filament::button tag="a" :href="$this->exportUrl('mergers', 'excel')" color="success" icon="heroicon-o-table-cells">
+                        Unduh Excel (.xlsx)
+                    </x-filament::button>
+                </div>
+            </x-filament::section>
         </div>
 
         {{-- Live Preview Rekap KBIHU --}}

@@ -4,10 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Exports\KbihuRecapExport;
 use App\Exports\KloterManifestExport;
+use App\Exports\MahramMergerExport;
 use App\Exports\MitigationPriorityExport;
 use App\Exports\PilgrimReadinessExport;
 use App\Exports\RegionRecapExport;
 use App\Models\Kloter;
+use App\Models\MahramMerger;
 use App\Services\Reports\ReportDataService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -18,7 +20,7 @@ class ReportExportController extends Controller
 {
     public function export(Request $request, string $type, string $format, ReportDataService $reportService): Response
     {
-        abort_unless(in_array($type, ['kbihu', 'region', 'mitigation', 'readiness'], true), 404);
+        abort_unless(in_array($type, ['kbihu', 'region', 'mitigation', 'readiness', 'mergers'], true), 404);
         abort_unless(in_array($format, ['excel', 'pdf'], true), 404);
 
         $filters = $request->only([
@@ -85,6 +87,17 @@ class ReportExportController extends Controller
                 'printedBy' => $printedBy,
                 'printedAt' => $printedAt,
             ])->setPaper('a4', 'landscape')->download("{$filename}.pdf");
+        }
+
+        if ($type === 'mergers') {
+            abort_unless($format === 'excel', 404);
+            $mergers = MahramMerger::with(['hajjSeason', 'primaryPilgrim', 'mergedPilgrim'])
+                ->when($season, fn ($q) => $q->where('hajj_season_id', $season->id))
+                ->orderBy('id')
+                ->get();
+            $filename = "penggabungan-pendampingan-{$seasonSlug}-{$dateSlug}.xlsx";
+
+            return Excel::download(new MahramMergerExport($mergers), $filename);
         }
 
         // readiness
