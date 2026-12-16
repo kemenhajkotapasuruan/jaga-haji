@@ -3,6 +3,7 @@
 namespace App\Services\Imports;
 
 use App\Imports\BaseSheetImport;
+use App\Imports\BerhakLunasImport;
 use App\Imports\IstithaahImport;
 use App\Imports\MahramMergerImport;
 use App\Imports\MonitoringImport;
@@ -22,6 +23,7 @@ use PhpOffice\PhpSpreadsheet\IOFactory;
 class ExcelImportRunnerService
 {
     public const SOURCE_TYPES = [
+        'BERHAK_LUNAS' => 'Data Jamaah Berhak Lunas (SISKOHAT — Tahap I / II)',
         'REGULER' => 'Data Estimasi Reguler / Lansia / Lunas Tunda',
         'MONITORING' => 'Data Monitoring Lapangan (Paspor, BioVisa, Alasan Tunda, Kloter)',
         'PELUNASAN' => 'Data Pelunasan BPIH (BPS-BPIH)',
@@ -59,6 +61,7 @@ class ExcelImportRunnerService
         $upper = strtoupper($sheetName);
 
         return match (true) {
+            str_contains($upper, 'BERHAK') => 'BERHAK_LUNAS',
             str_contains($upper, 'ISTITHAAH') || str_contains($upper, 'ISTITAAH') || str_contains($upper, 'KESEHATAN') => 'ISTITHAAH',
             str_contains($upper, 'LUNAS') || str_contains($upper, 'BPIH') => 'PELUNASAN',
             str_contains($upper, 'CADANGAN') => 'CADANGAN',
@@ -209,6 +212,7 @@ class ExcelImportRunnerService
         ?string $sheetName = null
     ): BaseSheetImport {
         return match ($sourceType) {
+            'BERHAK_LUNAS' => new BerhakLunasImport($batch, $hajjSeasonId, $overwriteIdentity, $dryRun, $customColumnMap, $sheetName),
             'REGULER' => new RegularPilgrimImport($batch, $hajjSeasonId, $overwriteIdentity, $dryRun, $customColumnMap, $sheetName),
             'MONITORING' => new MonitoringImport($batch, $hajjSeasonId, $overwriteIdentity, $dryRun, $customColumnMap, $sheetName),
             'PELUNASAN' => new PaymentBpihImport($batch, $hajjSeasonId, $overwriteIdentity, $dryRun, $customColumnMap, $sheetName),

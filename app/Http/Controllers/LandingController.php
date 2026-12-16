@@ -35,7 +35,8 @@ class LandingController extends Controller
             })
             ->leftJoin('pilgrim_health_records as h', 'h.enrollment_id', '=', 'e.id')
             ->leftJoin('pilgrim_payments as pay', 'pay.enrollment_id', '=', 'e.id')
-            ->leftJoin('pilgrim_documents as d', 'd.enrollment_id', '=', 'e.id');
+            ->leftJoin('pilgrim_documents as d', 'd.enrollment_id', '=', 'e.id')
+            ->where('e.is_eligible_repayment', true);
 
         if ($activeSeason) {
             $baseJoin->where('e.hajj_season_id', $activeSeason->id);
@@ -302,6 +303,7 @@ class LandingController extends Controller
             ->join('pilgrims as p', function ($join) {
                 $join->on('p.id', '=', 'e.pilgrim_id')->whereNull('p.deleted_at');
             })
+            ->where('e.is_eligible_repayment', true)
             ->whereIn('mc.status', ['OPEN', 'IN_PROGRESS', 'WAITING_JAMAAH'])
             ->when($activeSeason, fn ($q) => $q->where('e.hajj_season_id', $activeSeason->id))
             ->when($selectedDistrictId, fn ($q) => $q->where('p.district_id', $selectedDistrictId))
@@ -367,6 +369,7 @@ class LandingController extends Controller
             ->join('pilgrims as p', function ($join) {
                 $join->on('p.id', '=', 'e.pilgrim_id')->whereNull('p.deleted_at');
             })
+            ->where('e.is_eligible_repayment', true)
             ->whereRaw($notOut)
             ->whereIn('mc.status', ['OPEN', 'IN_PROGRESS', 'WAITING_JAMAAH'])
             ->when($activeSeason, fn ($q) => $q->where('e.hajj_season_id', $activeSeason->id))

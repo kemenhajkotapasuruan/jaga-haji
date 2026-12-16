@@ -20,6 +20,8 @@ class PilgrimEnrollment extends Model
         'pilgrim_id',
         'quota_category',
         'repayment_stage',
+        'is_eligible_repayment',
+        'eligible_verified_at',
         'stage2_reason',
         'is_system_failure',
         'system_failure_note',
@@ -47,6 +49,8 @@ class PilgrimEnrollment extends Model
 
     protected $casts = [
         'last_monitored_at' => 'datetime',
+        'eligible_verified_at' => 'datetime',
+        'is_eligible_repayment' => 'boolean',
         'is_system_failure' => 'boolean',
         'has_suitcase' => 'boolean',
         'has_uniform' => 'boolean',
@@ -62,6 +66,11 @@ class PilgrimEnrollment extends Model
     public function isCadangan(): bool
     {
         return $this->quota_category === 'CADANGAN';
+    }
+
+    public function scopeEligibleRepayment(Builder $query): Builder
+    {
+        return $query->where($query->qualifyColumn('is_eligible_repayment'), true);
     }
 
     public static function isCadanganByPorsi(?string $noPorsi, ?int $seasonId = null): bool

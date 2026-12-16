@@ -23,7 +23,8 @@ class ReportDataService
         $season = $this->resolveSeason(isset($filters['hajj_season_id']) ? (int) $filters['hajj_season_id'] : null);
 
         $query = PilgrimEnrollment::query()
-            ->forUser($user ?? auth()->user());
+            ->forUser($user ?? auth()->user())
+            ->where('pilgrim_enrollments.is_eligible_repayment', true);
 
         if ($season) {
             $query->where('hajj_season_id', $season->id);

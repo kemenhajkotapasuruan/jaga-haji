@@ -20,7 +20,8 @@ class ReadinessAnalyticsService
         $seasonId = $filters['hajj_season_id'] ?? HajjSeason::active()?->id;
 
         $query = PilgrimEnrollment::query()
-            ->forUser(auth()->user());
+            ->forUser(auth()->user())
+            ->where('pilgrim_enrollments.is_eligible_repayment', true);
 
         if ($seasonId) {
             $query->where('pilgrim_enrollments.hajj_season_id', $seasonId);
@@ -55,7 +56,8 @@ class ReadinessAnalyticsService
             })
             ->leftJoin('pilgrim_health_records as h', 'h.enrollment_id', '=', 'e.id')
             ->leftJoin('pilgrim_payments as pay', 'pay.enrollment_id', '=', 'e.id')
-            ->leftJoin('pilgrim_documents as d', 'd.enrollment_id', '=', 'e.id');
+            ->leftJoin('pilgrim_documents as d', 'd.enrollment_id', '=', 'e.id')
+            ->where('e.is_eligible_repayment', true);
 
         if ($user?->isAdminKbihu() && $user->kbihu_id) {
             $query->where('e.kbihu_id', $user->kbihu_id);
@@ -88,7 +90,9 @@ class ReadinessAnalyticsService
      */
     public function monitoringUrl(array $dashboardFilters = [], array $extraTableFilters = [], ?string $activeTab = null): string
     {
-        $tableFilters = [];
+        $tableFilters = [
+            'is_eligible_repayment' => ['value' => '1'],
+        ];
 
         $seasonId = $dashboardFilters['hajj_season_id'] ?? HajjSeason::active()?->id;
         if (filled($seasonId)) {

@@ -108,7 +108,9 @@ class PilgrimEnrollmentResource extends Resource
             return static::$submenuCountsCache[$cacheKey];
         }
 
-        $query = PilgrimEnrollment::query()->forUser($user);
+        $query = PilgrimEnrollment::query()
+            ->forUser($user)
+            ->where('is_eligible_repayment', true);
 
         $seasonCond = $seasonId ? 'hajj_season_id = ' . (int) $seasonId . ' AND ' : '';
         $row = $query->selectRaw("
@@ -307,6 +309,10 @@ class PilgrimEnrollmentResource extends Resource
                                     'GAGAL_SISTEM' => 'Gagal Sistem (Tahap I)',
                                 ])
                                 ->visible(fn (Forms\Get $get) => $get('repayment_stage') === 'TAHAP_2'),
+                            Forms\Components\Toggle::make('is_eligible_repayment')
+                                ->label('Masuk Daftar Berhak Lunas (SISKOHAT)')
+                                ->default(true)
+                                ->helperText('Nonaktifkan jika jamaah tidak masuk daftar Berhak Lunas pada musim ini (data tetap tersimpan di Data Jamaah).'),
                             Forms\Components\Toggle::make('is_system_failure')
                                 ->label('Gagal Sistem Tahap I (Diberi Kesempatan Tahap II)')
                                 ->live(),
@@ -567,6 +573,25 @@ class PilgrimEnrollmentResource extends Resource
                     ->label('Musim Haji')
                     ->options(fn () => HajjSeason::orderByDesc('hijri_year')->pluck('name', 'id'))
                     ->default(fn () => HajjSeason::active()?->id),
+                Tables\Filters\SelectFilter::make('is_eligible_repayment')
+                    ->label('Status Berhak Lunas')
+                    ->options([
+                        '1' => 'Berhak Lunas Saja',
+                        '0' => 'Tidak Masuk Berhak Lunas',
+                    ])
+                    ->default('1')
+                    ->placeholder('Semua (Berhak & Tidak Berhak)')
+                    ->query(function (Builder $query, array $data): Builder {
+                        $val = $data['value'] ?? null;
+                        if ($val === '1') {
+                            return $query->where('pilgrim_enrollments.is_eligible_repayment', true);
+                        }
+                        if ($val === '0') {
+                            return $query->where('pilgrim_enrollments.is_eligible_repayment', false);
+                        }
+
+                        return $query;
+                    }),
                 Tables\Filters\SelectFilter::make('district')
                     ->label('Kecamatan')
                     ->options(fn () => District::orderBy('name')->pluck('name', 'id'))
@@ -803,6 +828,33 @@ class PilgrimEnrollmentResource extends Resource
             ])
             ->bulkActions([
                 Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('bulk_mark_eligible')
+                        ->label('Tandai Berhak Lunas')
+                        ->icon('heroicon-o-check-badge')
+                        ->color('success')
+                        ->visible(fn () => auth()->user()?->canManageOperations() ?? false)
+                        ->requiresConfirmation()
+                        ->action(function (EloquentCollection $records) {
+                            PilgrimEnrollment::whereIn('id', $records->pluck('id'))->update([
+                                'is_eligible_repayment' => true,
+                                'eligible_verified_at' => now(),
+                            ]);
+                            Notification::make()->title($records->count() . ' jamaah ditandai Berhak Lunas')->success()->send();
+                        })
+                        ->deselectRecordsAfterCompletion(),
+                    Tables\Actions\BulkAction::make('bulk_unmark_eligible')
+                        ->label('Keluarkan dari Berhak Lunas')
+                        ->icon('heroicon-o-minus-circle')
+                        ->color('warning')
+                        ->visible(fn () => auth()->user()?->canManageOperations() ?? false)
+                        ->requiresConfirmation()
+                        ->action(function (EloquentCollection $records) {
+                            PilgrimEnrollment::whereIn('id', $records->pluck('id'))->update([
+                                'is_eligible_repayment' => false,
+                            ]);
+                            Notification::make()->title($records->count() . ' jamaah dikeluarkan dari daftar Berhak Lunas (tetap tersimpan di Data Jamaah)')->warning()->send();
+                        })
+                        ->deselectRecordsAfterCompletion(),
                     Tables\Actions\BulkAction::make('bulk_mark_system_failure')
                         ->label('Gagal Sistem → Tahap II (Kolektif)')
                         ->icon('heroicon-m-arrow-uturn-right')

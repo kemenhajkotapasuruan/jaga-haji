@@ -84,6 +84,7 @@ class ImportBatchResource extends Resource
                 Tables\Filters\SelectFilter::make('source_type')
                     ->label('Sumber')
                     ->options([
+                        'BERHAK_LUNAS' => 'Berhak Lunas (SISKOHAT)',
                         'REGULER' => 'Reguler',
                         'MONITORING' => 'Monitoring',
                         'PELUNASAN' => 'Pelunasan BPIH',

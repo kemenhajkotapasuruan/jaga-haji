@@ -496,6 +496,23 @@ class PilgrimResource extends Resource
                             ? $query->whereHas('enrollments', fn (Builder $q) => $q->whereIn('kbihu_id', $values))
                             : $query;
                     }),
+                Tables\Filters\SelectFilter::make('is_eligible_repayment')
+                    ->label('Status Berhak Lunas')
+                    ->options([
+                        '1' => 'Berhak Lunas',
+                        '0' => 'Tidak Masuk Berhak Lunas',
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        $val = $data['value'] ?? null;
+                        if ($val === '1') {
+                            return $query->whereHas('enrollments', fn (Builder $q) => $q->where('is_eligible_repayment', true));
+                        }
+                        if ($val === '0') {
+                            return $query->whereHas('enrollments', fn (Builder $q) => $q->where('is_eligible_repayment', false));
+                        }
+
+                        return $query;
+                    }),
                 Tables\Filters\TernaryFilter::make('nik_is_valid')->label('Validitas NIK'),
                 Tables\Filters\TernaryFilter::make('phone_is_valid')->label('Validitas HP/WA'),
             ])
