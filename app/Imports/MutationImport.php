@@ -17,15 +17,17 @@ class MutationImport extends BaseSheetImport
         }
 
         // Mendukung format sheet:
-        // 1. Mutasi Antar Kab/Kota (kolom duplikat: `Kab`, `Provinsi` -> `kab`, `provinsi`, `kab__2`, `provinsi__2`)
+        // 1. Mutasi Antar Kab/Kota 1 baris atau 2 baris header tergabung:
+        //    Baris 1: `KD Porsi | Nama | | | Awal | | | Tujuan | Cabang | Bank | Alasan | Tgl Input | No Surat | Tgl Surat`
+        //    Baris 2: `| | Kab | Provinsi | Embarkasi | Kab | Provinsi | Embarkasi | ...`
         // 2. Mutasi Antar Provinsi SISKOHAT (`PORSI`, `NAMA`, `STATUS`, `PROP ASAL`, `KAB ASAL`, `EMB ASAL`,
         //    `PROP TUJUAN`, `KAB TUJUAN`, `EMB TUJUAN`, `KAB TGL`, `PROP ASAL TGL`, `PROP TUJUAN TGL`, `PUSAT TGL`, `TTE`)
-        [$headerIndex, $map] = $this->detectHeaderRow($rows);
+        [$dataStartIndex, $map] = $this->detectHeaderRow($rows);
         if (empty($map)) {
             return;
         }
 
-        $dataRows = $rows->slice($headerIndex + 1);
+        $dataRows = $rows->slice($dataStartIndex);
         $contextName = strtoupper((string) ($this->sheetName ?: $this->batch->file_name));
         $isIncomingSheet = str_contains($contextName, 'MASUK');
         $isCrossProvinceSheet = str_contains($contextName, 'PROVINSI') || str_contains($contextName, 'ANTAR PROV');
@@ -58,7 +60,7 @@ class MutationImport extends BaseSheetImport
             ) ?? ($isIncomingSheet && $isCrossProvinceSheet ? '-' : 'JAWA TIMUR');
 
             $originEmbarkation = $this->sanitizer->cleanText(
-                $this->col($row, $map, ['emb_asal', 'embarkasi_asal', 'embarkasi_awal', 'emb_awal'])
+                $this->col($row, $map, ['emb_asal', 'embarkasi_asal', 'embarkasi_awal', 'emb_awal', 'embarkasi'])
             ) ?? 'SUB';
 
             $destinationCity = $this->sanitizer->cleanText(
@@ -70,7 +72,7 @@ class MutationImport extends BaseSheetImport
             ) ?? ($isIncomingSheet ? 'JAWA TIMUR' : ($isCrossProvinceSheet ? '-' : 'JAWA TIMUR'));
 
             $destinationEmbarkation = $this->sanitizer->cleanText(
-                $this->col($row, $map, ['emb_tujuan', 'tujuan_embarkasi', 'embarkasi_tujuan', 'emb_akhir'])
+                $this->col($row, $map, ['emb_tujuan', 'tujuan_embarkasi', 'embarkasi_tujuan', 'emb_akhir', 'embarkasi__2'])
             ) ?? 'SUB';
 
             $rawStatus = $this->sanitizer->cleanText(
@@ -150,7 +152,8 @@ class MutationImport extends BaseSheetImport
     }
 
     /**
-     * Cari baris header yang memuat kolom nomor porsi dalam 5 baris pertama.
+     * Cari baris header (termasuk dukungan header 2 baris tergabung seperti Awal/Tujuan -> Kab/Provinsi/Embarkasi)
+     * lalu kembalikan indeks baris data pertama beserta peta kolom lengkap.
      *
      * @return array{0: int, 1: array<string, int>}
      */
@@ -158,17 +161,49 @@ class MutationImport extends BaseSheetImport
     {
         $porsiKeys = ['kd_porsi', 'no_porsi', 'kode_porsi', 'porsi'];
         $maxScan = min(5, $rows->count());
+        $headerIndex = 0;
+        $map = $this->buildHeaderMap($rows->first());
 
         for ($i = 0; $i < $maxScan; $i++) {
             $candidate = $this->buildHeaderMap($rows->get($i));
             foreach ($porsiKeys as $key) {
                 if (array_key_exists($key, $candidate)) {
-                    return [$i, $candidate];
+                    $headerIndex = $i;
+                    $map = $candidate;
+                    break 2;
                 }
             }
         }
 
-        return [0, $this->buildHeaderMap($rows->first())];
+        $dataStartIndex = $headerIndex + 1;
+
+        // Cek apakah baris tepat di bawah header utama adalah baris sub-header (mis. Kab | Provinsi | Embarkasi | Kab | Provinsi | Embarkasi)
+        $nextRow = $rows->get($headerIndex + 1);
+        if ($nextRow) {
+            $nextHasPorsi = (bool) $this->sanitizer->cleanNoPorsi($this->col($nextRow, $map, $porsiKeys));
+            if (! $nextHasPorsi) {
+                $subMap = $this->buildHeaderMap($nextRow);
+                $subIndicators = ['kab', 'provinsi', 'propinsi', 'embarkasi', 'kab_asal', 'kab_tujuan', 'prop_asal', 'prop_tujuan'];
+                $hasSubHeader = false;
+                foreach ($subIndicators as $indicator) {
+                    if (array_key_exists($indicator, $subMap)) {
+                        $hasSubHeader = true;
+                        break;
+                    }
+                }
+
+                if ($hasSubHeader) {
+                    foreach ($subMap as $key => $colIdx) {
+                        if (! array_key_exists($key, $map)) {
+                            $map[$key] = $colIdx;
+                        }
+                    }
+                    $dataStartIndex = $headerIndex + 2;
+                }
+            }
+        }
+
+        return [$dataStartIndex, $map];
     }
 
     protected function firstParsedDate(Collection $row, array $map, array $keys): ?Carbon
