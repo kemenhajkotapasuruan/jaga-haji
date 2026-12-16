@@ -81,47 +81,93 @@
 
         @if (isset($pilgrim) && isset($enrollment))
             @php
+                $isCadangan = $enrollment->isCadangan();
                 $istithaah = $enrollment->healthRecord?->istithaah_status ?? 'BELUM_PERIKSA';
                 $lunas = ($enrollment->payment?->payment_status ?? 'BELUM_LUNAS') === 'LUNAS';
                 $verif = $enrollment->document?->verification_status ?? 'BELUM_PASPOR';
                 $biovisa = ($enrollment->document?->biovisa_status ?? 'BELUM') === 'SUDAH';
+
+                $quotaLabel = match ($enrollment->quota_category) {
+                    'CADANGAN' => 'Jamaah Cadangan',
+                    'LANSIA' => 'Prioritas Lansia',
+                    'LUNAS_TUNDA' => 'Lunas Tunda',
+                    'PENGGABUNGAN_MAHRAM' => 'Penggabungan Keluarga / Mahram',
+                    'PENDAMPING_LANSIA' => 'Pendamping Lansia',
+                    default => 'Jamaah Reguler (Urut Porsi)',
+                };
+
+                $departureLabel = match ($enrollment->departure_status) {
+                    'BERANGKAT' => $isCadangan ? 'Bersedia Berangkat' : 'Siap Berangkat',
+                    'BELUM_KONFIRMASI' => 'Belum Konfirmasi',
+                    'TUNDA' => 'Menunda Keberangkatan',
+                    'BATAL' => 'Batal Berangkat',
+                    'WAFAT' => 'Wafat',
+                    'MUTASI_KELUAR' => 'Pindah Keberangkatan (Mutasi)',
+                    default => str_replace('_', ' ', (string) $enrollment->departure_status),
+                };
+
+                $departureBadgeLabel = $enrollment->departure_status === 'BERANGKAT' && $isCadangan
+                    ? 'Bersedia Berangkat (Cadangan)'
+                    : $departureLabel;
+
+                $istithaahLabel = match ($istithaah) {
+                    'MEMENUHI' => 'Sehat / Layak Terbang',
+                    'MEMENUHI_DENGAN_PENDAMPINGAN' => 'Layak dengan Pendampingan',
+                    'TIDAK_MEMENUHI' => 'Belum Memenuhi Syarat',
+                    default => 'Belum Periksa',
+                };
+
+                $pasporVisaLabel = match (true) {
+                    $verif === 'TERIMA' && $biovisa => 'Lengkap & Diterima',
+                    $verif === 'TERIMA' => 'Paspor Diterima (Menunggu Biometrik)',
+                    $verif === 'MENUNGGU' => 'Sedang Diperiksa Petugas',
+                    $verif === 'DIPERBAIKI' => 'Perlu Perbaikan Data',
+                    $verif === 'TOLAK' => 'Perlu Diperbaiki (Ditolak)',
+                    default => 'Belum Kumpul Paspor',
+                };
             @endphp
 
             <div class="bg-white rounded-2xl shadow-sm border border-[#c9a961]/30 p-6 space-y-5">
                 <div class="flex flex-wrap items-start justify-between gap-2 border-b border-[#c9a961]/20 pb-4">
                     <div>
-                        <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#fff8e7] text-[#9e7c16] border border-[#c9a961]/40">No. Porsi: {{ $pilgrim->no_porsi }}</span>
-                        <h3 class="font-serif text-2xl font-bold text-[#1a1410] mt-1">{{ $pilgrim->full_name }}</h3>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#fff8e7] text-[#9e7c16] border border-[#c9a961]/40">No. Porsi: {{ $pilgrim->no_porsi }}</span>
+                            <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full {{ $isCadangan ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'bg-stone-100 text-stone-700 border border-stone-200' }}">{{ $quotaLabel }}</span>
+                        </div>
+                        <h3 class="font-serif text-2xl font-bold text-[#1a1410] mt-1.5">{{ $pilgrim->full_name }}</h3>
                         <p class="text-sm text-stone-500">
                             Musim: {{ $enrollment->hajjSeason?->name ?? '-' }} • KBIHU: {{ $enrollment->kbihu?->name ?? 'Mandiri / Non KBIHU' }}
                         </p>
                     </div>
-                    <span class="px-3 py-1 rounded-full text-xs font-bold {{ $enrollment->departure_status === 'BERANGKAT' ? 'bg-[#0f6938]/15 text-[#0f6938]' : 'bg-[#c9a961]/20 text-[#9e7c16]' }}">
-                        Status: {{ $enrollment->departure_status }}
+                    <span class="px-3 py-1 rounded-full text-xs font-bold {{ $enrollment->departure_status === 'BERANGKAT' ? ($isCadangan ? 'bg-amber-100 text-amber-900 border border-amber-300' : 'bg-[#0f6938]/15 text-[#0f6938]') : 'bg-[#c9a961]/20 text-[#9e7c16]' }}">
+                        Status: {{ $departureBadgeLabel }}
                     </span>
                 </div>
 
-                {{-- 5-Stage Progress --}}
+                {{-- 5-Stage Progress (Bahasa Sederhana & Mudah Dipahami) --}}
                 <div class="grid grid-cols-1 sm:grid-cols-5 gap-3 text-center">
-                    <div class="p-3 rounded-xl border {{ $enrollment->departure_status === 'BERANGKAT' ? 'bg-[#0f6938]/10 border-[#0f6938]/30' : 'bg-stone-50 border-stone-200' }}">
-                        <div class="text-xs text-stone-500">1. Konfirmasi</div>
-                        <div class="font-bold text-sm mt-1">{{ $enrollment->departure_status }}</div>
+                    <div class="p-3 rounded-xl border {{ $enrollment->departure_status === 'BERANGKAT' ? ($isCadangan ? 'bg-amber-50 border-amber-300' : 'bg-[#0f6938]/10 border-[#0f6938]/30') : 'bg-stone-50 border-stone-200' }}">
+                        <div class="text-xs text-stone-500">1. Kesediaan</div>
+                        <div class="font-bold text-xs sm:text-sm mt-1 {{ $isCadangan && $enrollment->departure_status === 'BERANGKAT' ? 'text-amber-900' : '' }}">{{ $departureLabel }}</div>
+                        @if ($isCadangan && $enrollment->departure_status === 'BERANGKAT')
+                            <div class="text-[10px] text-amber-700 mt-0.5">Menunggu sisa kuota</div>
+                        @endif
                     </div>
                     <div class="p-3 rounded-xl border {{ in_array($istithaah, ['MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN']) ? 'bg-[#0f6938]/10 border-[#0f6938]/30' : ($istithaah === 'TIDAK_MEMENUHI' ? 'bg-red-50 border-red-200' : 'bg-stone-50 border-stone-200') }}">
-                        <div class="text-xs text-stone-500">2. Istithaah</div>
-                        <div class="font-bold text-xs mt-1">{{ str_replace('_', ' ', $istithaah) }}</div>
+                        <div class="text-xs text-stone-500">2. Kesehatan</div>
+                        <div class="font-bold text-xs mt-1">{{ $istithaahLabel }}</div>
                     </div>
                     <div class="p-3 rounded-xl border {{ $lunas ? 'bg-[#0f6938]/10 border-[#0f6938]/30' : 'bg-[#fff8e7] border-[#c9a961]/50' }}">
-                        <div class="text-xs text-stone-500">3. Pelunasan</div>
-                        <div class="font-bold text-sm mt-1">{{ $lunas ? 'LUNAS' : 'BELUM LUNAS' }}</div>
+                        <div class="text-xs text-stone-500">3. Biaya Haji</div>
+                        <div class="font-bold text-xs sm:text-sm mt-1">{{ $lunas ? 'Sudah Lunas' : 'Belum Lunas' }}</div>
                     </div>
                     <div class="p-3 rounded-xl border {{ $verif === 'TERIMA' && $biovisa ? 'bg-[#0f6938]/10 border-[#0f6938]/30' : (in_array($verif, ['TOLAK', 'DIPERBAIKI']) ? 'bg-red-50 border-red-200' : 'bg-stone-50 border-stone-200') }}">
                         <div class="text-xs text-stone-500">4. Paspor &amp; Visa</div>
-                        <div class="font-bold text-sm mt-1">{{ $verif }}</div>
+                        <div class="font-bold text-xs mt-1">{{ $pasporVisaLabel }}</div>
                     </div>
                     <div class="p-3 rounded-xl border {{ $enrollment->kloter ? 'bg-[#0f6938]/10 border-[#0f6938]/30' : 'bg-stone-50 border-stone-200' }}">
                         <div class="text-xs text-stone-500">5. Kloter</div>
-                        <div class="font-bold text-sm mt-1">{{ $enrollment->kloter ?? 'Menunggu' }}</div>
+                        <div class="font-bold text-xs sm:text-sm mt-1">{{ $enrollment->kloter ?? 'Menunggu' }}</div>
                     </div>
                 </div>
 
@@ -163,10 +209,14 @@
                     </div>
                 @endif
 
-                @if ($enrollment->isCadangan())
-                    <div class="p-4 rounded-xl bg-amber-50 border border-[#c9a961]/50 text-xs sm:text-sm text-[#574217]">
-                        <p class="font-bold text-[#7f6113] mb-1">Ketentuan Jamaah Cadangan</p>
-                        <p>Sesuai ketentuan penyelenggaraan haji, <strong>Jamaah Cadangan</strong> tidak memiliki kewenangan mengajukan penggabungan mahram, pendampingan lansia, mutasi, maupun bimbingan manasik reguler, serta <strong>siap ditempatkan pada kloter manapun</strong> sesuai ketersediaan kursi.</p>
+                @if ($isCadangan)
+                    <div class="p-4 rounded-xl bg-amber-50 border border-[#c9a961]/50 text-xs sm:text-sm text-[#574217] space-y-1.5">
+                        <p class="font-bold text-[#7f6113]">Penjelasan Status Jamaah Cadangan</p>
+                        <ul class="list-disc list-inside space-y-1 leading-relaxed">
+                            <li>Status <strong>"Bersedia Berangkat"</strong> artinya Bapak/Ibu menyatakan siap berangkat tahun ini <strong>apabila masih tersedia sisa kuota</strong> setelah masa pelunasan selesai (diurutkan berdasarkan nomor porsi).</li>
+                            <li>Jika kuota sudah penuh dan tahun ini belum dapat berangkat, <strong>porsi Bapak/Ibu tetap aman</strong> untuk keberangkatan tahun berikutnya (dengan pemeriksaan kesehatan ulang dan penyesuaian biaya tahun berikutnya).</li>
+                            <li>Sesuai aturan resmi, Jamaah Cadangan <strong>tidak dapat mengajukan</strong> penggabungan keluarga/mahram, pendampingan lansia, pindah/mutasi, maupun manasik reguler, serta <strong>siap ditempatkan di kloter mana pun</strong> sesuai kursi yang tersedia.</li>
+                        </ul>
                     </div>
                 @endif
 
@@ -181,7 +231,11 @@
                     </div>
                 @elseif ($enrollment->is_ready_to_fly)
                     <div class="p-4 rounded-xl bg-[#0f6938]/10 border border-[#0f6938]/30 text-sm text-[#0f6938] font-medium">
-                        Alhamdulillah, seluruh tahapan persyaratan keberangkatan Anda (Istithaah, Pelunasan BPIH, dan Paspor/BioVisa) sudah lengkap.
+                        @if ($isCadangan)
+                            Alhamdulillah, seluruh persyaratan persiapan Anda (Kesehatan, Pelunasan Biaya Haji, serta Paspor &amp; Visa) sudah lengkap. Sebagai <strong>Jamaah Cadangan</strong>, kepastian keberangkatan tahun ini menunggu ketersediaan sisa kuota sesuai urutan nomor porsi.
+                        @else
+                            Alhamdulillah, seluruh tahapan persyaratan keberangkatan Anda (Kesehatan, Pelunasan Biaya Haji, serta Paspor &amp; Visa) sudah lengkap.
+                        @endif
                     </div>
                 @endif
             </div>
