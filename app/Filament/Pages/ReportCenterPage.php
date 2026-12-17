@@ -6,6 +6,7 @@ use App\Models\District;
 use App\Models\HajjSeason;
 use App\Models\Kbihu;
 use App\Models\MahramMerger;
+use App\Models\PilgrimMutation;
 use App\Services\Reports\ReportDataService;
 use Filament\Forms;
 use Filament\Forms\Concerns\InteractsWithForms;
@@ -115,6 +116,7 @@ class ReportCenterPage extends Page implements HasForms
 
         $seasonId = $filters['hajj_season_id'] ?? HajjSeason::active()?->id;
         $mergerQuery = MahramMerger::query()->when($seasonId, fn ($q, $sid) => $q->where('hajj_season_id', $sid));
+        $mutationQuery = PilgrimMutation::query()->when($seasonId, fn ($q, $sid) => $q->where('hajj_season_id', $sid));
 
         return [
             'kbihu_rows' => $kbihuRows,
@@ -125,6 +127,8 @@ class ReportCenterPage extends Page implements HasForms
             'critical_mitigation' => $mitigationCases->where('severity', 'CRITICAL')->count(),
             'total_mergers' => (clone $mergerQuery)->count(),
             'approved_mergers' => (clone $mergerQuery)->where('status', 'DISETUJUI')->count(),
+            'total_mutations_out' => (clone $mutationQuery)->where('direction', 'KELUAR')->count(),
+            'total_mutations_in' => (clone $mutationQuery)->where('direction', 'MASUK')->count(),
         ];
     }
 }

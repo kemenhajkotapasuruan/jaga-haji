@@ -90,7 +90,7 @@
             </x-filament::section>
 
             {{-- Card 5: Penggabungan Mahram & Pendampingan --}}
-            <x-filament::section class="md:col-span-2">
+            <x-filament::section>
                 <x-slot name="heading">5. Daftar Penggabungan Mahram &amp; Pendampingan Lansia</x-slot>
                 <x-slot name="description">
                     Ekspor seluruh usulan penggabungan/pendampingan lengkap dengan Porsi Awal, Porsi Gabung, No. HP/WA, Arah, Status Usulan, Istithaah, Pelunasan, dan Status Pengumpulan Paspor.
@@ -101,6 +101,23 @@
                 </div>
                 <div class="flex flex-wrap gap-2">
                     <x-filament::button tag="a" :href="$this->exportUrl('mergers', 'excel')" color="success" icon="heroicon-o-table-cells">
+                        Unduh Excel (.xlsx)
+                    </x-filament::button>
+                </div>
+            </x-filament::section>
+
+            {{-- Card 6: Daftar Mutasi Keluar & Masuk --}}
+            <x-filament::section>
+                <x-slot name="heading">6. Daftar Mutasi Jamaah (Keluar &amp; Masuk)</x-slot>
+                <x-slot name="description">
+                    Ekspor seluruh data mutasi (Antar Kab/Kota &amp; Antar Provinsi) lengkap dengan Kota/Provinsi/Embarkasi Asal &amp; Tujuan, Bank BPS, Alasan, No. Surat, dan Status Mutasi.
+                </x-slot>
+                <div class="flex items-center justify-between text-sm text-gray-600 dark:text-gray-300 mb-4">
+                    <span>Mutasi Keluar: <strong class="text-rose-600">{{ number_format($summary['total_mutations_out']) }}</strong></span>
+                    <span>Mutasi Masuk: <strong class="text-emerald-600">{{ number_format($summary['total_mutations_in']) }}</strong></span>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <x-filament::button tag="a" :href="$this->exportUrl('mutations', 'excel')" color="success" icon="heroicon-o-table-cells">
                         Unduh Excel (.xlsx)
                     </x-filament::button>
                 </div>

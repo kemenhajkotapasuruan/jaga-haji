@@ -6,10 +6,12 @@ use App\Exports\KbihuRecapExport;
 use App\Exports\KloterManifestExport;
 use App\Exports\MahramMergerExport;
 use App\Exports\MitigationPriorityExport;
+use App\Exports\PilgrimMutationExport;
 use App\Exports\PilgrimReadinessExport;
 use App\Exports\RegionRecapExport;
 use App\Models\Kloter;
 use App\Models\MahramMerger;
+use App\Models\PilgrimMutation;
 use App\Services\Reports\ReportDataService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -20,7 +22,7 @@ class ReportExportController extends Controller
 {
     public function export(Request $request, string $type, string $format, ReportDataService $reportService): Response
     {
-        abort_unless(in_array($type, ['kbihu', 'region', 'mitigation', 'readiness', 'mergers'], true), 404);
+        abort_unless(in_array($type, ['kbihu', 'region', 'mitigation', 'readiness', 'mergers', 'mutations'], true), 404);
         abort_unless(in_array($format, ['excel', 'pdf'], true), 404);
 
         $filters = $request->only([
@@ -98,6 +100,17 @@ class ReportExportController extends Controller
             $filename = "penggabungan-pendampingan-{$seasonSlug}-{$dateSlug}.xlsx";
 
             return Excel::download(new MahramMergerExport($mergers), $filename);
+        }
+
+        if ($type === 'mutations') {
+            abort_unless($format === 'excel', 404);
+            $mutations = PilgrimMutation::with(['hajjSeason', 'pilgrim'])
+                ->when($season, fn ($q) => $q->where('hajj_season_id', $season->id))
+                ->orderBy('id')
+                ->get();
+            $filename = "mutasi-jamaah-{$seasonSlug}-{$dateSlug}.xlsx";
+
+            return Excel::download(new PilgrimMutationExport($mutations), $filename);
         }
 
         // readiness

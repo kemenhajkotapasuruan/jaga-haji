@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Exports\PilgrimMutationExport;
 use App\Filament\Resources\PilgrimMutationResource\Pages;
 use App\Models\HajjSeason;
 use App\Models\Pilgrim;
@@ -16,6 +17,8 @@ use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Maatwebsite\Excel\Facades\Excel;
 
 class PilgrimMutationResource extends Resource
 {
@@ -397,6 +400,43 @@ class PilgrimMutationResource extends Resource
                                     ->warning()
                                     ->send();
                             }
+                        }),
+                ]),
+            ])
+            ->headerActions([
+                Tables\Actions\Action::make('export_excel')
+                    ->label('Ekspor Excel (.xlsx)')
+                    ->icon('heroicon-o-arrow-down-tray')
+                    ->color('success')
+                    ->action(function ($livewire) {
+                        $records = $livewire->getTableQueryForExport()
+                            ->with(['hajjSeason', 'pilgrim'])
+                            ->get();
+
+                        $suffix = match ($livewire->activeTab ?? null) {
+                            'keluar_kab_kota' => 'keluar-kab-kota',
+                            'masuk_kab_kota' => 'masuk-kab-kota',
+                            'keluar_antar_provinsi' => 'keluar-antar-provinsi',
+                            'masuk_antar_provinsi' => 'masuk-antar-provinsi',
+                            default => 'semua',
+                        };
+
+                        $filename = "mutasi-jamaah-{$suffix}-" . now()->format('Ymd-His') . '.xlsx';
+
+                        return Excel::download(new PilgrimMutationExport($records), $filename);
+                    }),
+            ])
+            ->bulkActions([
+                Tables\Actions\BulkActionGroup::make([
+                    Tables\Actions\BulkAction::make('bulk_export_excel')
+                        ->label('Ekspor Excel Terpilih (.xlsx)')
+                        ->icon('heroicon-o-arrow-down-tray')
+                        ->color('success')
+                        ->action(function (Collection $records) {
+                            $records->loadMissing(['hajjSeason', 'pilgrim']);
+                            $filename = 'mutasi-jamaah-terpilih-' . now()->format('Ymd-His') . '.xlsx';
+
+                            return Excel::download(new PilgrimMutationExport($records), $filename);
                         }),
                 ]),
             ]);
