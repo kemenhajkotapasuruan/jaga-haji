@@ -85,6 +85,7 @@ class MutationWorkflowService
                 'pilgrim_id' => $pilgrim->id,
                 'quota_category' => 'URUT_PORSI',
                 'repayment_stage' => 'TAHAP_1',
+                'is_eligible_repayment' => $mutation->status !== 'DITOLAK',
                 'embarkation_code' => $mutation->destination_embarkation ?: 'SUB',
                 'departure_status' => $mutation->status === 'DITOLAK' ? 'BATAL' : 'BERANGKAT',
                 'mutation_status' => $mutation->status === 'SELESAI'
@@ -176,6 +177,7 @@ class MutationWorkflowService
             $enrollment->update([
                 'departure_status' => 'BERANGKAT',
                 'mutation_status' => 'MUTASI_MASUK_SELESAI',
+                'is_eligible_repayment' => true,
                 'embarkation_code' => $mutation->destination_embarkation ?: 'SUB',
                 'last_monitored_at' => now(),
             ]);
@@ -184,12 +186,14 @@ class MutationWorkflowService
             $enrollment->update([
                 'mutation_status' => 'NONE',
                 'departure_status' => 'BATAL',
+                'is_eligible_repayment' => false,
             ]);
             $actions[] = 'Mutasi masuk ditolak — jamaah tidak masuk kuota keberangkatan Kota Pasuruan.';
         } else {
             $enrollment->update([
                 'departure_status' => 'BERANGKAT',
                 'mutation_status' => 'MUTASI_MASUK_PROSES',
+                'is_eligible_repayment' => true,
                 'embarkation_code' => $mutation->destination_embarkation ?: ($enrollment->embarkation_code ?: 'SUB'),
                 'last_monitored_at' => now(),
             ]);

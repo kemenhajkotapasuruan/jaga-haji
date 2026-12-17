@@ -131,20 +131,28 @@ class BerhakLunasImport extends BaseSheetImport
 
         // Sinkronisasi ketat per Tahap:
         // - Jika mengimpor Berhak Lunas Tahap 1 -> jamaah Tahap 1 lain yang TIDAK ada di file ini ditandai is_eligible_repayment = false
-        //   (Tahap 2: Cadangan / Penggabungan / Pendamping tetap dibiarkan utuh tidak disentuh).
+        //   (Tahap 2: Cadangan / Penggabungan / Pendamping dan Mutasi Masuk tetap dibiarkan utuh tidak disentuh).
         if ($hasStage1 && $stage1EligiblePilgrimIds !== []) {
             PilgrimEnrollment::where('hajj_season_id', $this->hajjSeasonId)
                 ->where('repayment_stage', 'TAHAP_1')
                 ->whereIn('quota_category', ['URUT_PORSI', 'LANSIA', 'LUNAS_TUNDA'])
+                ->where(function ($q) {
+                    $q->whereNull('mutation_status')
+                        ->orWhereNotIn('mutation_status', ['MUTASI_MASUK_PROSES', 'MUTASI_MASUK_SELESAI']);
+                })
                 ->whereNotIn('pilgrim_id', array_values(array_unique($stage1EligiblePilgrimIds)))
                 ->update(['is_eligible_repayment' => false]);
         }
 
         // - Jika mengimpor Berhak Lunas Tahap 2 -> jamaah Tahap 2 lain yang TIDAK ada di file ini ditandai is_eligible_repayment = false
-        //   (Tahap 1 tetap utuh tidak disentuh).
+        //   (Tahap 1 dan Mutasi Masuk tetap utuh tidak disentuh).
         if ($hasStage2 && $stage2EligiblePilgrimIds !== []) {
             PilgrimEnrollment::where('hajj_season_id', $this->hajjSeasonId)
                 ->where('repayment_stage', 'TAHAP_2')
+                ->where(function ($q) {
+                    $q->whereNull('mutation_status')
+                        ->orWhereNotIn('mutation_status', ['MUTASI_MASUK_PROSES', 'MUTASI_MASUK_SELESAI']);
+                })
                 ->whereNotIn('pilgrim_id', array_values(array_unique($stage2EligiblePilgrimIds)))
                 ->update(['is_eligible_repayment' => false]);
         }
