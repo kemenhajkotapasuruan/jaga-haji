@@ -88,6 +88,7 @@ class ImportBatchResource extends Resource
                         'REGULER' => 'Reguler',
                         'MONITORING' => 'Monitoring',
                         'PELUNASAN' => 'Pelunasan BPIH',
+                        'DAM' => 'Pembayaran DAM',
                         'CADANGAN' => 'Cadangan',
                         'ISTITHAAH' => 'Istithaah',
                         'VERIFIKASI_VISA' => 'Verifikasi Visa',

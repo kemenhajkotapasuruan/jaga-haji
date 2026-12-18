@@ -25,6 +25,17 @@ class PilgrimPayment extends Model
         'delayed_paid_year',
         'ex_bank',
         'is_reserve_payment',
+        'dam_status',
+        'dam_confirm_code',
+        'dam_type',
+        'dam_bank_name',
+        'dam_depositor_name',
+        'dam_reference_note',
+        'dam_paid_at',
+        'dam_handed_to_laz_at',
+        'dam_distributed_by_laz_at',
+        'dam_receipt_no',
+        'dam_source_file',
     ];
 
     protected $casts = [
@@ -36,6 +47,9 @@ class PilgrimPayment extends Model
         'benefit_value' => 'decimal:2',
         'paid_at' => 'date',
         'is_reserve_payment' => 'boolean',
+        'dam_paid_at' => 'date',
+        'dam_handed_to_laz_at' => 'date',
+        'dam_distributed_by_laz_at' => 'date',
     ];
 
     public function getActivitylogOptions(): LogOptions

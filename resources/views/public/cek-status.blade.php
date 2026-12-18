@@ -172,6 +172,40 @@
                 </div>
 
                 @php
+                    $damPaid = $enrollment->payment?->dam_status === 'SUDAH';
+                    $damType = $enrollment->payment?->dam_type;
+                    $damPaidAtText = $enrollment->payment?->dam_paid_at
+                        ? \App\Models\HajjSeason::formatDateLong($enrollment->payment->dam_paid_at)
+                        : null;
+                    $damConfirmCode = $enrollment->payment?->dam_confirm_code;
+                @endphp
+
+                <div class="p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm {{ $damPaid ? 'bg-[#0f6938]/10 border-[#0f6938]/30 text-[#14532d]' : 'bg-stone-50 border-stone-200 text-stone-700' }}">
+                    <div class="space-y-0.5">
+                        <div class="font-bold">
+                            Pembayaran DAM:
+                            @if ($damPaid)
+                                <span class="text-[#0f6938]">Sudah Bayar</span>
+                            @else
+                                <span class="text-stone-600">Belum Tercatat</span>
+                            @endif
+                        </div>
+                        @if ($damPaid)
+                            <div class="text-xs text-[#14532d]/90">
+                                {{ $damType ?: 'Tercatat di SISKOHAT' }}{{ $damPaidAtText ? " • Tgl. Setor: {$damPaidAtText}" : '' }}{{ $damConfirmCode ? " • Kode: {$damConfirmCode}" : '' }}
+                            </div>
+                        @else
+                            <div class="text-xs text-stone-500">
+                                Data setoran DAM akan muncul otomatis setelah sinkronisasi data SISKOHAT oleh petugas.
+                            </div>
+                        @endif
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full text-[11px] font-bold {{ $damPaid ? 'bg-[#0f6938] text-white' : 'bg-stone-200 text-stone-600' }}">
+                        {{ $damPaid ? 'DAM LUNAS' : 'BELUM DAM' }}
+                    </span>
+                </div>
+
+                @php
                     $isApprovedMerger = (isset($merger) && $merger?->status === 'DISETUJUI')
                         || (in_array($enrollment->quota_category, ['PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'], true) && $enrollment->departure_status === 'BERANGKAT');
                     $hasPassportCollected = $enrollment->document && ($enrollment->document->passport_status === 'SUDAH' || $enrollment->document->passport_collected_at !== null);

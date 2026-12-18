@@ -35,6 +35,9 @@ class ReadinessStatsOverview extends BaseWidget
             SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas,
             SUM(CASE WHEN NOT ({$notOut}) AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_mut_out,
             SUM(CASE WHEN {$notOut} AND e.departure_status IN ('TUNDA', 'BATAL', 'WAFAT') AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_tunda_batal,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' THEN 1 ELSE 0 END) AS dam_sudah,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND UPPER(COALESCE(pay.dam_type, '')) LIKE '%LUAR%' THEN 1 ELSE 0 END) AS dam_luar_negeri,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND (pay.dam_type IS NULL OR UPPER(pay.dam_type) NOT LIKE '%LUAR%') THEN 1 ELSE 0 END) AS dam_dalam_negeri,
             SUM(CASE WHEN {$notOut} AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_terkumpul,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_berangkat,
             SUM(CASE WHEN {$notOut} AND d.verification_status = 'TERIMA' AND d.biovisa_status = 'SUDAH' THEN 1 ELSE 0 END) AS visa_terima,
@@ -58,6 +61,9 @@ class ReadinessStatsOverview extends BaseWidget
         $lunas = (int) ($row->lunas ?? 0);
         $lunasMutOut = (int) ($row->lunas_mut_out ?? 0);
         $lunasTundaBatal = (int) ($row->lunas_tunda_batal ?? 0);
+        $damSudah = (int) ($row->dam_sudah ?? 0);
+        $damLuarNegeri = (int) ($row->dam_luar_negeri ?? 0);
+        $damDalamNegeri = (int) ($row->dam_dalam_negeri ?? 0);
         $pasporTerkumpul = (int) ($row->paspor_terkumpul ?? 0);
         $pasporBerangkatTerkumpul = (int) ($row->paspor_berangkat ?? 0);
         $pasporBelumBerangkat = max(0, $berangkat - $pasporBerangkatTerkumpul);
@@ -73,6 +79,7 @@ class ReadinessStatsOverview extends BaseWidget
 
         $pctBerangkat = $totalActive > 0 ? round(($berangkat / $totalActive) * 100) : 0;
         $pctLunas = $berangkat > 0 ? round(($lunas / $berangkat) * 100) : 0;
+        $pctDam = $lunas > 0 ? round(($damSudah / $lunas) * 100) : ($berangkat > 0 ? round(($damSudah / $berangkat) * 100) : 0);
         $pctPaspor = $berangkat > 0 ? round(($pasporBerangkatTerkumpul / $berangkat) * 100) : 0;
 
         $istithaahDesc = "Hasil Siskohatkes • Tunda: {$tunda}"
@@ -132,6 +139,17 @@ class ReadinessStatsOverview extends BaseWidget
                     'exclude_mutasi_keluar' => ['isActive' => true],
                     'departure_status' => ['values' => ['BERANGKAT', 'BELUM_KONFIRMASI']],
                     'payment_status' => ['value' => 'LUNAS'],
+                ]))
+                ->extraAttributes($cardClickAttrs),
+
+            Stat::make('Sudah Bayar DAM', number_format($damSudah))
+                ->description("{$pctDam}% dari Lunas • LN: {$damLuarNegeri} | Dalam Negeri: {$damDalamNegeri}")
+                ->descriptionIcon('heroicon-m-check-badge')
+                ->color($damSudah > 0 ? 'success' : 'gray')
+                ->url($analytics->monitoringUrl($filters, [
+                    'exclude_mutasi_keluar' => ['isActive' => true],
+                    'departure_status' => ['values' => ['BERANGKAT', 'BELUM_KONFIRMASI']],
+                    'dam_status' => ['value' => 'SUDAH'],
                 ]))
                 ->extraAttributes($cardClickAttrs),
 

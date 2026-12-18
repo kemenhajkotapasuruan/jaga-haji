@@ -4,6 +4,7 @@ namespace App\Services\Imports;
 
 use App\Imports\BaseSheetImport;
 use App\Imports\BerhakLunasImport;
+use App\Imports\DamPaymentImport;
 use App\Imports\IstithaahImport;
 use App\Imports\MahramMergerImport;
 use App\Imports\MonitoringImport;
@@ -27,6 +28,7 @@ class ExcelImportRunnerService
         'REGULER' => 'Data Estimasi Reguler / Lansia / Lunas Tunda',
         'MONITORING' => 'Data Monitoring Lapangan (Paspor, BioVisa, Alasan Tunda, Kloter)',
         'PELUNASAN' => 'Data Pelunasan BPIH (BPS-BPIH)',
+        'DAM' => 'Data Pembayaran DAM (SISKOHAT — Otomatis Filter Kota Pasuruan)',
         'CADANGAN' => 'Data Jamaah Cadangan',
         'ISTITHAAH' => 'Data Istithaah Kesehatan (Siskohatkes)',
         'VERIFIKASI_VISA' => 'Data Verifikasi Dokumen, Paspor & BioVisa',
@@ -62,6 +64,7 @@ class ExcelImportRunnerService
 
         return match (true) {
             str_contains($upper, 'BERHAK') => 'BERHAK_LUNAS',
+            str_contains($upper, 'DAM') => 'DAM',
             str_contains($upper, 'ISTITHAAH') || str_contains($upper, 'ISTITAAH') || str_contains($upper, 'KESEHATAN') => 'ISTITHAAH',
             str_contains($upper, 'LUNAS') || str_contains($upper, 'BPIH') => 'PELUNASAN',
             str_contains($upper, 'CADANGAN') => 'CADANGAN',
@@ -150,8 +153,16 @@ class ExcelImportRunnerService
      */
     protected function importExcelSheetsWithCalculatedValues(string $absoluteFilePath, array $importersBySheet): void
     {
+        @set_time_limit(180);
+
         $reader = IOFactory::createReaderForFile($absoluteFilePath);
         $reader->setReadDataOnly(true);
+
+        $stringSheetNames = array_values(array_filter(array_keys($importersBySheet), fn ($k) => is_string($k)));
+        if (count($stringSheetNames) === count($importersBySheet) && $stringSheetNames !== []) {
+            $reader->setLoadSheetsOnly($stringSheetNames);
+        }
+
         $spreadsheet = $reader->load($absoluteFilePath);
 
         foreach ($importersBySheet as $sheetKey => $importer) {
@@ -216,6 +227,7 @@ class ExcelImportRunnerService
             'REGULER' => new RegularPilgrimImport($batch, $hajjSeasonId, $overwriteIdentity, $dryRun, $customColumnMap, $sheetName),
             'MONITORING' => new MonitoringImport($batch, $hajjSeasonId, $overwriteIdentity, $dryRun, $customColumnMap, $sheetName),
             'PELUNASAN' => new PaymentBpihImport($batch, $hajjSeasonId, $overwriteIdentity, $dryRun, $customColumnMap, $sheetName),
+            'DAM' => new DamPaymentImport($batch, $hajjSeasonId, $overwriteIdentity, $dryRun, $customColumnMap, $sheetName),
             'CADANGAN' => new ReservePilgrimImport($batch, $hajjSeasonId, $overwriteIdentity, $dryRun, $customColumnMap, $sheetName),
             'ISTITHAAH' => new IstithaahImport($batch, $hajjSeasonId, $overwriteIdentity, $dryRun, $customColumnMap, $sheetName),
             'VERIFIKASI_VISA' => new VisaVerificationImport($batch, $hajjSeasonId, $overwriteIdentity, $dryRun, $customColumnMap, $sheetName),

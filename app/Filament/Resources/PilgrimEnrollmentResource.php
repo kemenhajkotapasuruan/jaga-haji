@@ -11,6 +11,7 @@ use App\Models\HajjSeason;
 use App\Models\Kbihu;
 use App\Models\OperationalTag;
 use App\Models\PilgrimEnrollment;
+use App\Models\PilgrimPayment;
 use App\Services\Mitigation\MitigationEngineService;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -398,7 +399,7 @@ class PilgrimEnrollmentResource extends Resource
                                 ]),
                         ]),
 
-                    Forms\Components\Tabs\Tab::make('3. Pelunasan BPIH')
+                    Forms\Components\Tabs\Tab::make('3. Pelunasan BPIH & DAM')
                         ->icon('heroicon-o-banknotes')
                         ->schema([
                             Forms\Components\Group::make()
@@ -430,6 +431,37 @@ class PilgrimEnrollmentResource extends Resource
                                         ->numeric(),
                                     Forms\Components\TextInput::make('delayed_paid_year')
                                         ->label('Keterangan Lunas Tunda (Tahun Hijriah)'),
+                                    Forms\Components\Fieldset::make('Pembayaran DAM (SISKOHAT)')
+                                        ->columns(2)
+                                        ->columnSpanFull()
+                                        ->schema([
+                                            Forms\Components\Select::make('dam_status')
+                                                ->label('Status Pembayaran DAM')
+                                                ->options([
+                                                    'BELUM' => 'Belum Bayar DAM',
+                                                    'SUDAH' => 'Sudah Bayar DAM',
+                                                ])
+                                                ->default('BELUM'),
+                                            Forms\Components\DatePicker::make('dam_paid_at')
+                                                ->label('Tanggal Setor DAM'),
+                                            Forms\Components\TextInput::make('dam_type')
+                                                ->label('Tipe / Lembaga Penyalur DAM')
+                                                ->placeholder('Misal: DAM LUAR NEGERI / BAZNAS / LAZISMU'),
+                                            Forms\Components\TextInput::make('dam_confirm_code')
+                                                ->label('Kode Konfirmasi DAM'),
+                                            Forms\Components\TextInput::make('dam_bank_name')
+                                                ->label('Bank Setoran DAM'),
+                                            Forms\Components\TextInput::make('dam_depositor_name')
+                                                ->label('Nama Penyetor DAM'),
+                                            Forms\Components\DatePicker::make('dam_handed_to_laz_at')
+                                                ->label('Tgl. Serah DAM ke LAZ'),
+                                            Forms\Components\DatePicker::make('dam_distributed_by_laz_at')
+                                                ->label('Tgl. Penyaluran oleh LAZ'),
+                                            Forms\Components\TextInput::make('dam_receipt_no')
+                                                ->label('No. Tanda Terima DAM'),
+                                            Forms\Components\TextInput::make('dam_reference_note')
+                                                ->label('Keterangan / Ref. Bank DAM'),
+                                        ]),
                                 ]),
                         ]),
 
@@ -549,6 +581,25 @@ class PilgrimEnrollmentResource extends Resource
                     ->badge()
                     ->formatStateUsing(fn (?string $state) => $state === 'LUNAS' ? 'Lunas' : 'Belum Lunas')
                     ->color(fn (?string $state) => $state === 'LUNAS' ? 'success' : 'warning'),
+                Tables\Columns\TextColumn::make('payment.dam_status')
+                    ->label('DAM')
+                    ->badge()
+                    ->default('BELUM')
+                    ->formatStateUsing(fn (?string $state) => $state === 'SUDAH' ? 'Sudah DAM' : 'Belum')
+                    ->color(fn (?string $state) => $state === 'SUDAH' ? 'success' : 'gray')
+                    ->description(function (PilgrimEnrollment $r): ?string {
+                        if ($r->payment?->dam_status !== 'SUDAH') {
+                            return null;
+                        }
+                        $type = trim((string) ($r->payment?->dam_type ?? ''));
+                        if ($type === '') {
+                            return $r->payment?->dam_paid_at?->format('d/m/Y');
+                        }
+                        $short = str_ireplace(['DAM DALAM NEGERI - ', 'DAM LUAR NEGERI'], ['', 'Luar Negeri'], $type);
+
+                        return mb_strimwidth($short, 0, 22, '…');
+                    })
+                    ->toggleable(),
                 Tables\Columns\TextColumn::make('document.verification_status')
                     ->label('Paspor & Visa')
                     ->badge()
@@ -678,6 +729,44 @@ class PilgrimEnrollmentResource extends Resource
                         }
 
                         return $query->whereHas('payment', fn (Builder $p) => $p->where('payment_status', 'LUNAS'));
+                    }),
+                Tables\Filters\SelectFilter::make('dam_status')
+                    ->label('Status DAM')
+                    ->options([
+                        'SUDAH' => 'Sudah Bayar DAM',
+                        'BELUM' => 'Belum Bayar DAM',
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        $value = $data['value'] ?? null;
+                        if (blank($value)) {
+                            return $query;
+                        }
+                        if ($value === 'BELUM') {
+                            return $query->where(fn (Builder $sub) => $sub
+                                ->whereDoesntHave('payment')
+                                ->orWhereHas('payment', fn (Builder $p) => $p->where('dam_status', '!=', 'SUDAH'))
+                            );
+                        }
+
+                        return $query->whereHas('payment', fn (Builder $p) => $p->where('dam_status', 'SUDAH'));
+                    }),
+                Tables\Filters\SelectFilter::make('dam_type')
+                    ->label('Tipe / Lembaga DAM')
+                    ->options(fn () => PilgrimPayment::query()
+                        ->whereNotNull('dam_type')
+                        ->where('dam_type', '!=', '')
+                        ->distinct()
+                        ->orderBy('dam_type')
+                        ->pluck('dam_type', 'dam_type')
+                        ->all())
+                    ->multiple()
+                    ->searchable()
+                    ->query(function (Builder $query, array $data): Builder {
+                        $values = array_values(array_filter($data['values'] ?? [], fn ($v) => filled($v)));
+
+                        return $values !== []
+                            ? $query->whereHas('payment', fn (Builder $p) => $p->whereIn('dam_type', $values))
+                            : $query;
                     }),
                 Tables\Filters\SelectFilter::make('istithaah')
                     ->label('Istithaah Kesehatan')

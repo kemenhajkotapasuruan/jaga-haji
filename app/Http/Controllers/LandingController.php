@@ -94,6 +94,9 @@ class LandingController extends Controller
             SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas,
             SUM(CASE WHEN NOT ({$notOut}) AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_mut_out,
             SUM(CASE WHEN {$notOut} AND e.departure_status IN ('TUNDA', 'BATAL', 'WAFAT') AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_tunda_batal,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' THEN 1 ELSE 0 END) AS dam_sudah,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND UPPER(COALESCE(pay.dam_type, '')) LIKE '%LUAR%' THEN 1 ELSE 0 END) AS dam_luar_negeri,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND (pay.dam_type IS NULL OR UPPER(pay.dam_type) NOT LIKE '%LUAR%') THEN 1 ELSE 0 END) AS dam_dalam_negeri,
             SUM(CASE WHEN {$notOut} AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_terkumpul,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_berangkat,
             SUM(CASE WHEN {$notOut} AND d.verification_status = 'TERIMA' AND d.biovisa_status = 'SUDAH' THEN 1 ELSE 0 END) AS visa_terima,
@@ -143,6 +146,9 @@ class LandingController extends Controller
         $lunas = (int) ($kpi->lunas ?? 0);
         $lunasMutOut = (int) ($kpi->lunas_mut_out ?? 0);
         $lunasTundaBatal = (int) ($kpi->lunas_tunda_batal ?? 0);
+        $damSudah = (int) ($kpi->dam_sudah ?? 0);
+        $damLuarNegeri = (int) ($kpi->dam_luar_negeri ?? 0);
+        $damDalamNegeri = (int) ($kpi->dam_dalam_negeri ?? 0);
         $pasporTerkumpul = (int) ($kpi->paspor_terkumpul ?? 0);
         $pasporBerangkatTerkumpul = (int) ($kpi->paspor_berangkat ?? 0);
         $pasporBelumBerangkat = max(0, $berangkat - $pasporBerangkatTerkumpul);
@@ -153,6 +159,7 @@ class LandingController extends Controller
         $pctBerangkat = $total > 0 ? (int) round(($berangkat / $total) * 100) : 0;
         $pctIstithaah = $berangkat > 0 ? (int) round(($istithaah / $berangkat) * 100) : 0;
         $pctLunas = $berangkat > 0 ? (int) round(($lunas / $berangkat) * 100) : 0;
+        $pctDam = $lunas > 0 ? (int) round(($damSudah / $lunas) * 100) : ($berangkat > 0 ? (int) round(($damSudah / $berangkat) * 100) : 0);
         $pctPaspor = $berangkat > 0 ? (int) round(($pasporBerangkatTerkumpul / $berangkat) * 100) : 0;
         $pctVisa = $berangkat > 0 ? (int) round(($visaTerima / $berangkat) * 100) : 0;
         $pctReady = $berangkat > 0 ? (int) round(($readyToFly / $berangkat) * 100) : 0;
@@ -546,6 +553,10 @@ class LandingController extends Controller
             'lunas_mut_out' => $lunasMutOut,
             'lunas_tunda_batal' => $lunasTundaBatal,
             'pct_lunas' => $pctLunas,
+            'dam_sudah' => $damSudah,
+            'dam_luar_negeri' => $damLuarNegeri,
+            'dam_dalam_negeri' => $damDalamNegeri,
+            'pct_dam' => $pctDam,
             'paspor_terkumpul' => $pasporTerkumpul,
             'paspor_berangkat' => $pasporBerangkatTerkumpul,
             'paspor_belum' => $pasporBelumBerangkat,

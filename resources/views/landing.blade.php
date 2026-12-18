@@ -575,6 +575,35 @@
                 </div>
             </div>
 
+            {{-- Progres Pembayaran DAM Strip --}}
+            <div class="card-haji rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-[#0f6938]/20">
+                <div class="flex items-center gap-3.5">
+                    <div class="w-10 h-10 rounded-xl bg-[#0f6938]/10 text-[#0f6938] flex items-center justify-center shrink-0">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"/></svg>
+                    </div>
+                    <div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="text-xs font-bold uppercase tracking-wider text-[#0f6938]">Pembayaran DAM (SISKOHAT)</span>
+                            <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-[#0f6938]/10 text-[#0f6938]">
+                                <span data-stat="dam_sudah">{{ number_format($stats['dam_sudah']) }}</span> Jamaah
+                            </span>
+                        </div>
+                        <p class="text-xs text-stone-600 mt-0.5" data-stat-sub="dam">
+                            {{ $stats['pct_dam'] }}% dari jamaah Lunas BIPIH &bull; Luar Negeri: {{ number_format($stats['dam_luar_negeri']) }} &bull; Dalam Negeri (BAZNAS/LAZ): {{ number_format($stats['dam_dalam_negeri']) }}
+                        </p>
+                    </div>
+                </div>
+                <div class="w-full sm:w-64 shrink-0">
+                    <div class="flex justify-between text-[11px] font-semibold text-[#0f6938] mb-1">
+                        <span>Capaian Setor DAM</span>
+                        <span><span data-stat="pct_dam">{{ $stats['pct_dam'] }}</span>%</span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-stone-200 overflow-hidden">
+                        <div class="h-full rounded-full bg-gradient-to-r from-[#b8941e] to-[#0f6938] transition-all duration-500" data-bar="pct_dam" style="width: {{ min(100, $stats['pct_dam']) }}%"></div>
+                    </div>
+                </div>
+            </div>
+
             {{-- Demographic & Quota Aggregate Strip --}}
             <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 <div class="card-haji rounded-xl px-4 py-3 flex items-center justify-between" title="Jumlah jamaah yang saat ini dibantu petugas Kemenhaj & KBIHU untuk menuntaskan sisa syarat keberangkatan">
@@ -1034,6 +1063,8 @@
                     if (subV) subV.textContent = `${s.pct_visa}% lolos verifikasi & rekam biometrik`;
                     const subR = document.querySelector('[data-stat-sub="ready"]');
                     if (subR) subR.textContent = `${s.pct_ready}% tuntas seluruh syarat haji`;
+                    const subD = document.querySelector('[data-stat-sub="dam"]');
+                    if (subD) subD.textContent = `${s.pct_dam}% dari jamaah Lunas BIPIH • Luar Negeri: ${fmtNum(s.dam_luar_negeri)} • Dalam Negeri (BAZNAS/LAZ): ${fmtNum(s.dam_dalam_negeri)}`;
 
                     if (payload.quotaTabs) {
                         document.querySelectorAll('[data-tab-count]').forEach((el) => {
