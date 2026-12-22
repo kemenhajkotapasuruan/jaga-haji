@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <title>SISKOHAT → Mitigasi Sync</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="head">
+      <div>
+        <h1>⚡ SISKOHAT → Mitigasi</h1>
+        <p id="status-line">Memeriksa koneksi ke Mitigasi...</p>
+      </div>
+      <span id="status-pill" class="pill">...</span>
+    </header>
+
+    <section class="card">
+      <div class="card-title">Status Import Terakhir</div>
+      <div id="latest-list" class="latest-list">
+        <div class="muted">Memuat riwayat...</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-title">Pengaturan Sinkronisasi</div>
+
+      <label class="field">
+        <span>URL Aplikasi JAGA HAJI / Mitigasi</span>
+        <input type="url" id="mitigasiBaseUrl" placeholder="https://jaga-haji.kemenhajkotapasuruan.id/admin" />
+      </label>
+
+      <label class="field">
+        <span>Token API (wajib untuk server online)</span>
+        <input type="password" id="syncToken" placeholder="Isi sesuai SISKOHAT_SYNC_TOKEN di .env server" />
+      </label>
+
+      <div class="row-2">
+        <label class="field">
+          <span>Tahun Hijriah</span>
+          <input type="text" id="hijriYear" placeholder="1448" />
+        </label>
+        <label class="field">
+          <span>Tahap Pelunasan</span>
+          <input type="text" id="pelunasanStages" placeholder="1 atau 1,2" />
+        </label>
+      </div>
+
+      <label class="field">
+        <span>Mode Ambil Data SISKOHAT</span>
+        <select id="extractMode">
+          <option value="auto">Otomatis (Utamakan Export XLS, fallback Tabel)</option>
+          <option value="table">Baca Tabel Langsung (Auto-Pagination)</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>Mode Tarik Istithaah</span>
+        <select id="istithaahMode">
+          <option value="all_dropdowns">Otomatis Loop Semua Pilihan Dropdown</option>
+          <option value="current">Sesuai Pilihan Dropdown Saat Ini Saja</option>
+        </select>
+      </label>
+
+      <label class="check-row">
+        <input type="checkbox" id="overwriteIdentity" />
+        <span>Timpa Nama/JK jika berbeda (Pelimpahan Porsi)</span>
+      </label>
+
+      <div class="actions">
+        <button type="button" id="saveBtn" class="btn primary">Simpan Pengaturan</button>
+        <button type="button" id="testBtn" class="btn outline">Tes Koneksi</button>
+      </div>
+      <div id="save-msg" class="save-msg"></div>
+    </section>
+
+    <footer class="foot">
+      <a id="openAdminLink" href="https://jaga-haji.kemenhajkotapasuruan.id/admin" target="_blank">Buka JAGA HAJI Admin ↗</a>
+      <a id="openBatchesLink" href="https://jaga-haji.kemenhajkotapasuruan.id/admin/import-batches" target="_blank">Riwayat Import ↗</a>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

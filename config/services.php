@@ -36,4 +36,10 @@ return [
         'api_key' => (string) env('DB_SYNC_API_KEY', ''),
     ],
 
+    'siskohat_sync' => [
+        'enabled' => filter_var(env('SISKOHAT_SYNC_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'token' => (string) env('SISKOHAT_SYNC_TOKEN', ''),
+        'allow_remote' => filter_var(env('SISKOHAT_SYNC_ALLOW_REMOTE', false), FILTER_VALIDATE_BOOLEAN),
+    ],
+
 ];

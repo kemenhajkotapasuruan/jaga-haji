@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\DatabaseSyncController;
+use App\Http\Controllers\Api\SiskohatSyncController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -25,4 +26,14 @@ Route::prefix('system/db-sync')
     ->group(function () {
         Route::get('/ping', [DatabaseSyncController::class, 'ping']);
         Route::get('/dump', [DatabaseSyncController::class, 'dump']);
+    });
+
+// Sinkronisasi Otomatis dari Ekstensi Chrome SISKOHAT -> Mitigasi (default hanya localhost)
+Route::prefix('siskohat-sync')
+    ->middleware('throttle:60,1')
+    ->group(function () {
+        Route::get('/status', [SiskohatSyncController::class, 'status']);
+        Route::post('/import-rows', [SiskohatSyncController::class, 'importRows']);
+        Route::post('/import-file', [SiskohatSyncController::class, 'importFile']);
+        Route::post('/run-mitigation', [SiskohatSyncController::class, 'runMitigation']);
     });

@@ -146,6 +146,82 @@ class ExcelImportRunnerService
     }
 
     /**
+     * Execute an import directly from a 2D array of rows (e.g. live table data synced from SISKOHAT).
+     *
+     * @param  array<int, array<int, mixed>>  $rows
+     */
+    public function runRows(
+        array $rows,
+        string $sourceType,
+        string $originalFileName,
+        int $hajjSeasonId,
+        ?int $userId = null,
+        bool $overwriteIdentity = false,
+        bool $dryRun = false,
+        bool $runMitigationAfter = true,
+        ?string $sheetName = null,
+        ?int $presetId = null
+    ): ImportBatch {
+        @set_time_limit(180);
+
+        $customColumnMap = $presetId ? (ImportColumnPreset::find($presetId)?->column_map ?? []) : [];
+
+        $batch = ImportBatch::create([
+            'user_id' => $userId,
+            'hajj_season_id' => $hajjSeasonId,
+            'source_type' => $sourceType,
+            'file_name' => $originalFileName . ($sheetName ? " [{$sheetName}]" : ''),
+            'file_path' => 'siskohat-live-sync',
+            'status' => $dryRun ? 'PREVIEW' : 'PROCESSING',
+        ]);
+
+        $importer = $this->makeImporter(
+            $sourceType,
+            $batch,
+            $hajjSeasonId,
+            $overwriteIdentity,
+            $dryRun,
+            $customColumnMap,
+            $sheetName
+        );
+
+        try {
+            DB::transaction(function () use ($rows, $importer) {
+                $collectionRows = [];
+                foreach ($rows as $row) {
+                    if (! is_array($row)) {
+                        continue;
+                    }
+                    $hasAnyValue = false;
+                    foreach ($row as $cell) {
+                        if ($cell !== null && $cell !== '') {
+                            $hasAnyValue = true;
+                            break;
+                        }
+                    }
+                    if ($hasAnyValue) {
+                        $collectionRows[] = collect(array_values($row));
+                    }
+                }
+
+                $importer->collection(collect($collectionRows));
+            });
+
+            $batch->refresh();
+            $batch->update(['status' => $dryRun ? 'PREVIEW' : 'COMPLETED']);
+
+            if (! $dryRun && $runMitigationAfter) {
+                app(MitigationEngineService::class)->evaluateSeason($hajjSeasonId);
+            }
+        } catch (\Throwable $e) {
+            $batch->update(['status' => 'FAILED']);
+            throw $e;
+        }
+
+        return $batch;
+    }
+
+    /**
      * Baca worksheet Excel dengan mengambil nilai hasil kalkulasi formula (VLOOKUP, dll.)
      * menggunakan cached value Excel (getOldCalculatedValue) agar tidak membaca string `=VLOOKUP(...)`.
      *
