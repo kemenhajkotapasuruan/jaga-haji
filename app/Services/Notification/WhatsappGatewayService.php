@@ -328,6 +328,12 @@ class WhatsappGatewayService
                 ->whereHas('payment', fn ($q) => $q->where('payment_status', 'LUNAS'))
                 ->whereHas('document', fn ($q) => $q->where('passport_status', 'BELUM')->orWhere('biovisa_status', 'BELUM'))
                 ->get(),
+            'BELUM_DAM' => $query
+                ->whereHas('payment', fn ($q) => $q
+                    ->where('payment_status', 'LUNAS')
+                    ->where(fn ($d) => $d->whereNull('dam_status')->orWhere('dam_status', '!=', 'SUDAH'))
+                )
+                ->get(),
             'MITIGASI_KRITIS' => $query
                 ->whereHas('openMitigationCases', fn ($q) => $q->whereIn('severity', ['CRITICAL', 'HIGH']))
                 ->get(),
@@ -740,6 +746,7 @@ class WhatsappGatewayService
                 $template = $customMessage ?: match ($segment) {
                     'BELUM_LUNAS' => (string) $setting->repayment_reminder_template,
                     'BELUM_PASPOR' => (string) $setting->passport_reminder_template,
+                    'BELUM_DAM' => "{Assalamu'alaikum|Assalamu'alaikum Wr. Wb.} {Bapak/Ibu|Yth. Bapak/Ibu} {nama} (No. Porsi {no_porsi}), Alhamdulillah pelunasan BPIH Anda sudah tercatat LUNAS. Namun data *pembayaran DAM* Anda belum tercatat di SISKOHAT. Mohon segera menyelesaikan pembayaran DAM melalui bank/lembaga resmi atau berkoordinasi dengan Kemenhaj Kota Pasuruan / {kbihu}. Terima kasih.",
                     default => "{Assalamu'alaikum|Assalamu'alaikum Wr. Wb.} {Bapak/Ibu|Yth. Bapak/Ibu} {nama} (No. Porsi {no_porsi}), terdapat catatan mitigasi prioritas pada berkas haji Anda. Mohon segera berkoordinasi dengan Kemenhaj Kota Pasuruan / KBIHU.",
                 };
 

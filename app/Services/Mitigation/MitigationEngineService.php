@@ -170,6 +170,20 @@ class MitigationEngineService
             );
         }
 
+        // MIT-DAM-01: Sudah Lunas BPIH (aktif tidak tunda/batal/mutasi) namun Belum Membayar DAM
+        if (
+            $this->isRuleActive('MIT-DAM-01')
+            && $isPaid
+            && ! in_array($enrollment->departure_status, ['TUNDA', 'BATAL', 'WAFAT', 'MUTASI_KELUAR'], true)
+            && ($payment?->dam_status ?? 'BELUM') !== 'SUDAH'
+        ) {
+            $triggered['MIT-DAM-01'] = $this->ruleMeta(
+                'MIT-DAM-01', 'PELUNASAN', 'HIGH',
+                'Sudah Lunas BPIH Namun Belum Membayar DAM',
+                'Jamaah sudah melunasi BPIH namun belum tercatat membayar DAM di SISKOHAT. Mohon koordinasi dengan jamaah / KBIHU untuk penyelesaian pembayaran DAM melalui bank / lembaga resmi.'
+            );
+        }
+
         // MIT-DAT-01: Kualitas Data (NIK atau No HP tidak valid)
         if ($this->isRuleActive('MIT-DAT-01') && $isDeparting && $pilgrim && (! $pilgrim->nik_is_valid || ! $pilgrim->phone_is_valid)) {
             $issues = [];
@@ -477,7 +491,7 @@ class MitigationEngineService
         $autoRuleCodes = [
             'MIT-KES-01', 'MIT-KES-02', 'MIT-KES-03',
             'MIT-DOK-01', 'MIT-DOK-02', 'MIT-DOK-03',
-            'MIT-FIN-01', 'MIT-DAT-01', 'MIT-DAT-02', 'MIT-LAN-01',
+            'MIT-FIN-01', 'MIT-DAM-01', 'MIT-DAT-01', 'MIT-DAT-02', 'MIT-LAN-01',
             'MIT-KEL-01',
             'MIT-THP1-01', 'MIT-THP2-01', 'MIT-SIS-01', 'MIT-DEAD-01',
             'MIT-MUT-01', 'MIT-GAB-01',

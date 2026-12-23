@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Filament\Resources\MitigationCaseResource\Pages;
 use App\Models\MitigationCase;
 use App\Models\MitigationLog;
+use App\Models\MitigationRule;
 use App\Models\User;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -88,7 +89,7 @@ class MitigationCaseResource extends Resource
                         ->options([
                             'KESEHATAN' => 'Kesehatan / Istithaah',
                             'DOKUMEN_VISA' => 'Dokumen & BioVisa',
-                            'PELUNASAN' => 'Pelunasan BPIH',
+                            'PELUNASAN' => 'Pelunasan BPIH & DAM',
                             'KUALITAS_DATA' => 'Kualitas Data (NIK/HP)',
                             'LANSIA_PENDAMPINGAN' => 'Pendamping Lansia',
                             'KELUARGA_MAHRAM' => 'Keluarga & Mahram',
@@ -160,6 +161,12 @@ class MitigationCaseResource extends Resource
                     ->label('Kategori')
                     ->badge()
                     ->color('gray'),
+                Tables\Columns\TextColumn::make('rule_code')
+                    ->label('Kode Aturan')
+                    ->badge()
+                    ->color('info')
+                    ->sortable()
+                    ->toggleable(),
                 Tables\Columns\TextColumn::make('title')
                     ->label('Masalah Mitigasi')
                     ->wrap()
@@ -192,11 +199,19 @@ class MitigationCaseResource extends Resource
                     ->options([
                         'KESEHATAN' => 'Kesehatan / Istithaah',
                         'DOKUMEN_VISA' => 'Dokumen & BioVisa',
-                        'PELUNASAN' => 'Pelunasan BPIH',
+                        'PELUNASAN' => 'Pelunasan BPIH & DAM',
                         'KUALITAS_DATA' => 'Kualitas Data',
                         'LANSIA_PENDAMPINGAN' => 'Pendamping Lansia',
                         'KELUARGA_MAHRAM' => 'Keluarga & Mahram',
                     ]),
+                Tables\Filters\SelectFilter::make('rule_code')
+                    ->label('Aturan Mitigasi')
+                    ->options(fn () => MitigationRule::orderBy('rule_code')
+                        ->get()
+                        ->mapWithKeys(fn (MitigationRule $r) => [$r->rule_code => "{$r->rule_code} — {$r->name}"])
+                        ->all())
+                    ->searchable()
+                    ->multiple(),
                 Tables\Filters\SelectFilter::make('status')
                     ->label('Status')
                     ->options([

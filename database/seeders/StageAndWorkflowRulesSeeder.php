@@ -91,6 +91,15 @@ class StageAndWorkflowRulesSeeder extends Seeder
                 'description' => 'Mendeteksi usulan penggabungan/pendampingan yang belum disetujui menjelang batas entri SISKOHAT, syarat Porsi Awal belum Lunas Tahap I, atau penggabungan lintas daerah/provinsi.',
                 'is_active' => true,
             ],
+            [
+                'rule_code' => 'MIT-DAM-01',
+                'name' => 'Sudah Lunas BPIH Namun Belum Membayar DAM',
+                'category' => 'PELUNASAN',
+                'severity' => 'HIGH',
+                'threshold_value' => null,
+                'description' => 'Mendeteksi jamaah aktif yang sudah berstatus Lunas BPIH namun belum tercatat membayar DAM di SISKOHAT. Kasus otomatis selesai (RESOLVED) setelah data setoran DAM diimpor atau ditandai Sudah.',
+                'is_active' => true,
+            ],
         ];
 
         foreach ($newRules as $r) {

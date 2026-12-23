@@ -48,7 +48,7 @@ class MitigationRuleResource extends Resource
                 ->options([
                     'KESEHATAN' => 'Kesehatan / Istithaah',
                     'DOKUMEN_VISA' => 'Dokumen & BioVisa',
-                    'PELUNASAN' => 'Pelunasan BPIH',
+                    'PELUNASAN' => 'Pelunasan BPIH & DAM',
                     'KUALITAS_DATA' => 'Kualitas Data',
                     'LANSIA_PENDAMPINGAN' => 'Lansia & Keluarga',
                 ])

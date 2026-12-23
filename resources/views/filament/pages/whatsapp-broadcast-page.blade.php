@@ -87,6 +87,7 @@
                     <label class="text-sm font-medium block mb-1">Segmen Target Jamaah</label>
                     <select wire:model.live="segment" class="w-full rounded-lg border-gray-300 dark:bg-gray-900 dark:border-gray-700 text-sm">
                         <option value="BELUM_LUNAS">Sudah Istithaah — Belum Lunas BPIH</option>
+                        <option value="BELUM_DAM">Sudah Lunas BPIH — Belum Bayar DAM</option>
                         <option value="BELUM_PASPOR">Sudah Lunas — Belum Paspor / BioVisa</option>
                         <option value="PENGGABUNGAN_BELUM_PASPOR">Penggabungan/Pendamping Disetujui — Belum Kumpul Paspor</option>
                         <option value="PENGGABUNGAN_DISETUJUI">Penggabungan/Pendamping Disetujui (Semua — Cek Paspor Otomatis)</option>
