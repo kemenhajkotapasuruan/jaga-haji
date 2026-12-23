@@ -55,10 +55,7 @@ class PilgrimEnrollmentResource extends Resource
                     $s->whereNull('stage2_reason')
                         ->orWhereNotIn('stage2_reason', ['PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA']);
                 })
-                ->where(function (Builder $m) {
-                    $m->whereNull('mutation_status')
-                        ->orWhere('mutation_status', '!=', 'MUTASI_KELUAR_SELESAI');
-                }),
+                ->notMutatedOut(),
 
             'cadangan' => $query
                 ->where('quota_category', 'CADANGAN')
@@ -66,20 +63,14 @@ class PilgrimEnrollmentResource extends Resource
                     $s->whereNull('stage2_reason')
                         ->orWhereNotIn('stage2_reason', ['PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA']);
                 })
-                ->where(function (Builder $m) {
-                    $m->whereNull('mutation_status')
-                        ->orWhere('mutation_status', '!=', 'MUTASI_KELUAR_SELESAI');
-                }),
+                ->notMutatedOut(),
 
             'penggabungan_pendampingan' => $query
                 ->where(function (Builder $sub) {
                     $sub->whereIn('quota_category', ['PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'])
                         ->orWhereIn('stage2_reason', ['PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA']);
                 })
-                ->where(function (Builder $m) {
-                    $m->whereNull('mutation_status')
-                        ->orWhere('mutation_status', '!=', 'MUTASI_KELUAR_SELESAI');
-                }),
+                ->notMutatedOut(),
 
             'mutasi_keluar' => $query->where(function (Builder $sub) {
                 $sub->where('departure_status', 'MUTASI_KELUAR')
@@ -114,22 +105,23 @@ class PilgrimEnrollmentResource extends Resource
             ->where('is_eligible_repayment', true);
 
         $seasonCond = $seasonId ? 'hajj_season_id = ' . (int) $seasonId . ' AND ' : '';
+        $notMutatedOut = "(departure_status != 'MUTASI_KELUAR' AND (mutation_status IS NULL OR mutation_status NOT IN ('MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI')))";
         $row = $query->selectRaw("
             COUNT(*) AS total,
             SUM(CASE
                 WHEN {$seasonCond}quota_category IN ('URUT_PORSI', 'LANSIA', 'LUNAS_TUNDA')
                  AND (stage2_reason IS NULL OR stage2_reason NOT IN ('PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'))
-                 AND (mutation_status IS NULL OR mutation_status != 'MUTASI_KELUAR_SELESAI')
+                 AND {$notMutatedOut}
                 THEN 1 ELSE 0 END) AS urut_porsi_lansia,
             SUM(CASE
                 WHEN {$seasonCond}quota_category = 'CADANGAN'
                  AND (stage2_reason IS NULL OR stage2_reason NOT IN ('PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'))
-                 AND (mutation_status IS NULL OR mutation_status != 'MUTASI_KELUAR_SELESAI')
+                 AND {$notMutatedOut}
                 THEN 1 ELSE 0 END) AS cadangan,
             SUM(CASE
                 WHEN {$seasonCond}(quota_category IN ('PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA')
                       OR stage2_reason IN ('PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'))
-                 AND (mutation_status IS NULL OR mutation_status != 'MUTASI_KELUAR_SELESAI')
+                 AND {$notMutatedOut}
                 THEN 1 ELSE 0 END) AS penggabungan_pendampingan,
             SUM(CASE
                 WHEN {$seasonCond}(departure_status = 'MUTASI_KELUAR'
@@ -308,6 +300,7 @@ class PilgrimEnrollmentResource extends Resource
                                     'PENGGABUNGAN_MAHRAM' => 'Penggabungan Mahram',
                                     'PENDAMPING_LANSIA' => 'Pendamping Lansia',
                                     'GAGAL_SISTEM' => 'Gagal Sistem (Tahap I)',
+                                    'PROSES_MCU' => 'Proses MCU / Istithaah (Tahap I)',
                                 ])
                                 ->visible(fn (Forms\Get $get) => $get('repayment_stage') === 'TAHAP_2'),
                             Forms\Components\Toggle::make('is_eligible_repayment')
@@ -550,7 +543,8 @@ class PilgrimEnrollmentResource extends Resource
                 Tables\Columns\TextColumn::make('quota_category')
                     ->label('Kategori & Tahap')
                     ->badge()
-                    ->description(fn (PilgrimEnrollment $r) => ($r->repayment_stage === 'TAHAP_2' ? 'Tahap II' : 'Tahap I') . ($r->is_system_failure ? ' • Gagal Sistem' : ''))
+                    ->description(fn (PilgrimEnrollment $r) => ($r->repayment_stage === 'TAHAP_2' ? 'Tahap II' : 'Tahap I')
+                        . ($r->is_system_failure ? ' • Gagal Sistem' : ($r->stage2_reason === 'PROSES_MCU' ? ' • Proses MCU' : '')))
                     ->color(fn (string $state) => match ($state) {
                         'LANSIA' => 'warning',
                         'LUNAS_TUNDA' => 'info',
@@ -700,6 +694,7 @@ class PilgrimEnrollmentResource extends Resource
                         'PENGGABUNGAN_MAHRAM' => 'Penggabungan Mahram',
                         'PENDAMPING_LANSIA' => 'Pendamping Lansia',
                         'GAGAL_SISTEM' => 'Gagal Sistem',
+                        'PROSES_MCU' => 'Proses MCU (Tahap I)',
                     ])
                     ->multiple(),
                 Tables\Filters\SelectFilter::make('mutation_status')

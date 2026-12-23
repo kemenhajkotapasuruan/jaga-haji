@@ -5,6 +5,7 @@ namespace App\Imports;
 use App\Models\Pilgrim;
 use App\Models\PilgrimEnrollment;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class BerhakLunasImport extends BaseSheetImport
 {
@@ -22,6 +23,22 @@ class BerhakLunasImport extends BaseSheetImport
         $dataRows = $rows->slice($headerIndex + 1);
         $now = now();
 
+        $hasCityColumn = array_key_exists('kab_kota', $map)
+            || array_key_exists('kabupaten', $map)
+            || array_key_exists('kota', $map)
+            || array_key_exists('kab', $map)
+            || array_key_exists('kabupaten_kota', $map);
+
+        // Pre-load jamaah Mutasi Masuk agar baris dari Kab/Kota asal (sebelum mutasi) tidak menimpa data Kota Pasuruan
+        $mutasiMasukPorsi = DB::table('pilgrim_enrollments as e')
+            ->join('pilgrims as p', 'p.id', '=', 'e.pilgrim_id')
+            ->where('e.hajj_season_id', $this->hajjSeasonId)
+            ->whereIn('e.mutation_status', ['MUTASI_MASUK_PROSES', 'MUTASI_MASUK_SELESAI'])
+            ->whereNull('p.deleted_at')
+            ->pluck('p.no_porsi')
+            ->flip()
+            ->all();
+
         $stage1EligiblePilgrimIds = [];
         $stage2EligiblePilgrimIds = [];
         $hasStage1 = false;
@@ -34,6 +51,19 @@ class BerhakLunasImport extends BaseSheetImport
                 continue;
             }
 
+            $city = $this->sanitizer->cleanText($this->col($row, $map, ['kab_kota', 'kabupaten_kota', 'kabupaten', 'kota', 'kab']));
+
+            // File resmi SISKOHAT Berhak Lunas Tahap I sering berisi seluruh Kab/Kota se-Jawa Timur (40.000+ baris).
+            // Saring otomatis khusus KOTA PASURUAN (tidak pernah mencocokkan KAB. PASURUAN).
+            if ($hasCityColumn && $city !== null && ! $this->isKotaPasuruan($city)) {
+                // Jika ternyata no_porsi ini adalah jamaah Mutasi Masuk ke Kota Pasuruan, biarkan utuh terlindungi.
+                if (isset($mutasiMasukPorsi[$noPorsi])) {
+                    continue;
+                }
+
+                continue;
+            }
+
             $this->batch->increment('total_rows');
 
             if ($this->trackDuplicatePorsi($rowNumber, $noPorsi)) {
@@ -43,12 +73,12 @@ class BerhakLunasImport extends BaseSheetImport
             $fullName = $this->sanitizer->cleanText($this->col($row, $map, ['nama', 'nama_jamaah', 'nama_jemaah']));
             $address = $this->sanitizer->cleanText($this->col($row, $map, ['alamat']));
             $province = $this->sanitizer->cleanText($this->col($row, $map, ['provinsi', 'propinsi']));
-            $city = $this->sanitizer->cleanText($this->col($row, $map, ['kab_kota', 'kabupaten', 'kota', 'kab']));
             $rawCategory = $this->sanitizer->cleanText($this->col($row, $map, ['kategori', 'kategori_kuota', 'jenis']));
             $rawStage = $this->sanitizer->cleanText($this->col($row, $map, ['tahap', 'tahap_pelunasan']));
 
             $quotaCategory = $this->mapEligibleCategory($rawCategory);
-            $repaymentStage = $this->mapEligibleStage($rawStage, $quotaCategory);
+            $stage2Reason = $this->mapStage2Reason($rawCategory, $quotaCategory);
+            $repaymentStage = $this->mapEligibleStage($rawStage, $quotaCategory, $stage2Reason);
 
             if ($repaymentStage === 'TAHAP_2') {
                 $hasStage2 = true;
@@ -94,16 +124,51 @@ class BerhakLunasImport extends BaseSheetImport
                 $enrUpdates = [
                     'is_eligible_repayment' => true,
                     'eligible_verified_at' => $now,
-                    'repayment_stage' => $repaymentStage,
                 ];
-                if ($quotaCategory !== null) {
-                    $enrUpdates['quota_category'] = $quotaCategory;
+
+                if ($repaymentStage === 'TAHAP_1') {
+                    if ($quotaCategory !== null) {
+                        $enrUpdates['quota_category'] = $quotaCategory;
+                    }
+
+                    // Urutan import Tahap I & II dibuat aman/idempoten:
+                    // Jika jamaah Tahap I ini sudah tercatat lanjut ke Tahap II (GAGAL_SISTEM / PROSES_MCU),
+                    // jangan menimpa repayment_stage kembali ke TAHAP_1 ketika file Tahap I diimpor ulang.
+                    $isStage1CarryoverToStage2 = $enrollment->repayment_stage === 'TAHAP_2'
+                        && in_array($enrollment->stage2_reason, ['GAGAL_SISTEM', 'PROSES_MCU'], true);
+
+                    if (! $isStage1CarryoverToStage2) {
+                        $enrUpdates['repayment_stage'] = 'TAHAP_1';
+                    }
+                } else {
+                    $enrUpdates['repayment_stage'] = 'TAHAP_2';
+
+                    if ($quotaCategory !== null) {
+                        // Murni Tahap II: CADANGAN / PENGGABUNGAN_MAHRAM / PENDAMPING_LANSIA
+                        $enrUpdates['quota_category'] = $quotaCategory;
+                        $enrUpdates['stage2_reason'] = $stage2Reason ?? $quotaCategory;
+                        $enrUpdates['is_system_failure'] = false;
+                    } elseif ($stage2Reason === 'GAGAL_SISTEM') {
+                        // Lanjutan Tahap I: GAGAL SISTEM -> pertahankan URUT_PORSI / LANSIA / LUNAS_TUNDA
+                        if (! in_array($enrollment->quota_category, ['URUT_PORSI', 'LANSIA', 'LUNAS_TUNDA'], true)) {
+                            $enrUpdates['quota_category'] = 'URUT_PORSI';
+                        }
+                        $enrUpdates['stage2_reason'] = 'GAGAL_SISTEM';
+                        $enrUpdates['is_system_failure'] = true;
+                    } elseif ($stage2Reason === 'PROSES_MCU') {
+                        // Lanjutan Tahap I: PROSES MCU -> pertahankan URUT_PORSI / LANSIA / LUNAS_TUNDA
+                        if (! in_array($enrollment->quota_category, ['URUT_PORSI', 'LANSIA', 'LUNAS_TUNDA'], true)) {
+                            $enrUpdates['quota_category'] = 'URUT_PORSI';
+                        }
+                        $enrUpdates['stage2_reason'] = 'PROSES_MCU';
+                        $enrUpdates['is_system_failure'] = false;
+                    }
                 }
-                if ($repaymentStage === 'TAHAP_2' && ! $enrollment->stage2_reason && in_array($quotaCategory, ['CADANGAN', 'PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'], true)) {
-                    $enrUpdates['stage2_reason'] = $quotaCategory;
-                }
+
                 $enrollment->update($enrUpdates);
             } else {
+                $isSystemFailure = $stage2Reason === 'GAGAL_SISTEM';
+
                 PilgrimEnrollment::create([
                     'hajj_season_id' => $this->hajjSeasonId,
                     'pilgrim_id' => $pilgrim->id,
@@ -111,9 +176,8 @@ class BerhakLunasImport extends BaseSheetImport
                     'repayment_stage' => $repaymentStage,
                     'is_eligible_repayment' => true,
                     'eligible_verified_at' => $now,
-                    'stage2_reason' => ($repaymentStage === 'TAHAP_2' && in_array($quotaCategory, ['CADANGAN', 'PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'], true))
-                        ? $quotaCategory
-                        : null,
+                    'stage2_reason' => $repaymentStage === 'TAHAP_2' ? $stage2Reason : null,
+                    'is_system_failure' => $isSystemFailure,
                     'departure_status' => 'BELUM_KONFIRMASI',
                 ]);
             }
@@ -129,32 +193,54 @@ class BerhakLunasImport extends BaseSheetImport
             return;
         }
 
-        // Sinkronisasi ketat per Tahap:
-        // - Jika mengimpor Berhak Lunas Tahap 1 -> jamaah Tahap 1 lain yang TIDAK ada di file ini ditandai is_eligible_repayment = false
-        //   (Tahap 2: Cadangan / Penggabungan / Pendamping dan Mutasi Masuk tetap dibiarkan utuh tidak disentuh).
-        if ($hasStage1 && $stage1EligiblePilgrimIds !== []) {
+        $stage1UniqueIds = array_values(array_unique($stage1EligiblePilgrimIds));
+        $stage2UniqueIds = array_values(array_unique($stage2EligiblePilgrimIds));
+
+        // Sinkronisasi ketat Tahap I:
+        // Semua jamaah kategori Tahap I (URUT_PORSI / LANSIA / LUNAS_TUNDA) selain Mutasi Masuk
+        // yang TIDAK ada di file Berhak Lunas Tahap I ditandai is_eligible_repayment = false.
+        // (Berlaku baik yang masih TAHAP_1 maupun yang pernah lanjut TAHAP_2, kecuali ikut di daftar Tahap II pada file yang sama).
+        if ($hasStage1 && $stage1UniqueIds !== []) {
+            $keepStage1Ids = array_values(array_unique(array_merge($stage1UniqueIds, $stage2UniqueIds)));
+
             PilgrimEnrollment::where('hajj_season_id', $this->hajjSeasonId)
-                ->where('repayment_stage', 'TAHAP_1')
                 ->whereIn('quota_category', ['URUT_PORSI', 'LANSIA', 'LUNAS_TUNDA'])
                 ->where(function ($q) {
                     $q->whereNull('mutation_status')
                         ->orWhereNotIn('mutation_status', ['MUTASI_MASUK_PROSES', 'MUTASI_MASUK_SELESAI']);
                 })
-                ->whereNotIn('pilgrim_id', array_values(array_unique($stage1EligiblePilgrimIds)))
+                ->whereNotIn('pilgrim_id', $keepStage1Ids)
                 ->update(['is_eligible_repayment' => false]);
         }
 
-        // - Jika mengimpor Berhak Lunas Tahap 2 -> jamaah Tahap 2 lain yang TIDAK ada di file ini ditandai is_eligible_repayment = false
-        //   (Tahap 1 dan Mutasi Masuk tetap utuh tidak disentuh).
-        if ($hasStage2 && $stage2EligiblePilgrimIds !== []) {
+        // Sinkronisasi ketat Tahap II:
+        // 1. Jamaah murni Tahap II (CADANGAN / PENGGABUNGAN_MAHRAM / PENDAMPING_LANSIA) selain Mutasi Masuk
+        //    yang TIDAK ada di file Tahap II ditandai is_eligible_repayment = false.
+        // 2. Jamaah Tahap I (URUT_PORSI / LANSIA / LUNAS_TUNDA) yang sebelumnya bertanda TAHAP_2 / GAGAL_SISTEM / PROSES_MCU
+        //    tetapi TIDAK ada di file Tahap II TIDAK boleh dihapus dari Berhak Lunas — cukup dikembalikan ke status TAHAP_1 normal.
+        if ($hasStage2 && $stage2UniqueIds !== []) {
             PilgrimEnrollment::where('hajj_season_id', $this->hajjSeasonId)
-                ->where('repayment_stage', 'TAHAP_2')
+                ->whereIn('quota_category', ['CADANGAN', 'PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'])
                 ->where(function ($q) {
                     $q->whereNull('mutation_status')
                         ->orWhereNotIn('mutation_status', ['MUTASI_MASUK_PROSES', 'MUTASI_MASUK_SELESAI']);
                 })
-                ->whereNotIn('pilgrim_id', array_values(array_unique($stage2EligiblePilgrimIds)))
+                ->whereNotIn('pilgrim_id', $stage2UniqueIds)
                 ->update(['is_eligible_repayment' => false]);
+
+            PilgrimEnrollment::where('hajj_season_id', $this->hajjSeasonId)
+                ->whereIn('quota_category', ['URUT_PORSI', 'LANSIA', 'LUNAS_TUNDA'])
+                ->where(function ($q) {
+                    $q->where('repayment_stage', 'TAHAP_2')
+                        ->orWhere('is_system_failure', true)
+                        ->orWhereIn('stage2_reason', ['GAGAL_SISTEM', 'PROSES_MCU']);
+                })
+                ->whereNotIn('pilgrim_id', $stage2UniqueIds)
+                ->update([
+                    'repayment_stage' => 'TAHAP_1',
+                    'stage2_reason' => null,
+                    'is_system_failure' => false,
+                ]);
         }
     }
 
@@ -178,6 +264,15 @@ class BerhakLunasImport extends BaseSheetImport
         return [0, $this->buildHeaderMap($rows->first())];
     }
 
+    protected function isKotaPasuruan(?string $city): bool
+    {
+        if (! $city) {
+            return false;
+        }
+
+        return preg_match('/\bKOTA\s+PASURUAN\b/i', trim($city)) === 1;
+    }
+
     protected function mapEligibleCategory(?string $raw): ?string
     {
         if (! $raw) {
@@ -185,6 +280,11 @@ class BerhakLunasImport extends BaseSheetImport
         }
 
         $u = strtoupper(trim($raw));
+
+        // GAGAL SISTEM & PROSES MCU bukan kategori kuota baru — keduanya adalah lanjutan jamaah Tahap I (URUT/LANSIA/LUNAS TUNDA)
+        if (str_contains($u, 'GAGAL') || str_contains($u, 'MCU')) {
+            return null;
+        }
 
         return match (true) {
             str_contains($u, 'LUNAS TUNDA') || str_contains($u, 'TUNDA') => 'LUNAS_TUNDA',
@@ -197,14 +297,41 @@ class BerhakLunasImport extends BaseSheetImport
         };
     }
 
-    protected function mapEligibleStage(?string $rawStage, ?string $quotaCategory): string
+    protected function mapStage2Reason(?string $rawCategory, ?string $quotaCategory): ?string
+    {
+        $u = strtoupper(trim((string) $rawCategory));
+
+        if (str_contains($u, 'GAGAL')) {
+            return 'GAGAL_SISTEM';
+        }
+        if (str_contains($u, 'MCU')) {
+            return 'PROSES_MCU';
+        }
+        if (in_array($quotaCategory, ['CADANGAN', 'PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'], true)) {
+            return $quotaCategory;
+        }
+
+        return null;
+    }
+
+    protected function mapEligibleStage(?string $rawStage, ?string $quotaCategory, ?string $stage2Reason): string
     {
         $u = strtoupper(trim((string) $rawStage));
-        if (str_contains($u, '2') || str_contains($u, 'II')) {
-            return 'TAHAP_2';
+
+        if ($u !== '') {
+            if (is_numeric($u)) {
+                return ((int) round((float) $u)) >= 2 ? 'TAHAP_2' : 'TAHAP_1';
+            }
+            if (preg_match('/\b(2|II)\b/', $u) === 1 || str_contains($u, 'TAHAP 2') || str_contains($u, 'TAHAP_2')) {
+                return 'TAHAP_2';
+            }
+            if (preg_match('/\b(1|I)\b/', $u) === 1 || str_contains($u, 'TAHAP 1') || str_contains($u, 'TAHAP_1')) {
+                return 'TAHAP_1';
+            }
         }
-        if (str_contains($u, '1') || str_contains($u, 'I')) {
-            return 'TAHAP_1';
+
+        if ($stage2Reason !== null) {
+            return 'TAHAP_2';
         }
 
         return in_array($quotaCategory, ['CADANGAN', 'PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'], true)

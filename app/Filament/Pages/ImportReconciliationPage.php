@@ -153,10 +153,11 @@ class ImportReconciliationPage extends Page implements HasForms
         try {
             $runner = app(ExcelImportRunnerService::class);
             $names = $runner->listSheetNames($path);
+            $fileName = basename($path);
             $mappings = [];
 
             foreach ($names as $index => $sheetName) {
-                $guessed = $runner->guessSourceType($sheetName);
+                $guessed = $runner->guessSourceType($sheetName, $fileName);
                 $mappings[] = [
                     'enabled' => count($names) === 1 || $guessed !== null,
                     'sheet_index' => count($names) === 1 ? 0 : $sheetName,
