@@ -12,6 +12,7 @@ class HajjSeason extends Model
         'hijri_year',
         'gregorian_year',
         'name',
+        'allocated_quota',
         'regulation_ref',
         'default_bpih_amount',
         'repayment_hours',
@@ -29,6 +30,7 @@ class HajjSeason extends Model
     ];
 
     protected $casts = [
+        'allocated_quota' => 'integer',
         'default_bpih_amount' => 'decimal:2',
         'repayment_deadline' => 'date',
         'stage1_start_date' => 'date',

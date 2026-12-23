@@ -21,6 +21,7 @@ class StageAndWorkflowRulesSeeder extends Seeder
         $season = HajjSeason::where('hijri_year', 1448)->where('gregorian_year', 2027)->first() ?? HajjSeason::active();
         if ($season) {
             $season->update([
+                'allocated_quota' => 219,
                 'default_bpih_amount' => 58146279.00,
                 'regulation_ref' => 'SE Dirjen Pelayanan Haji No. S-102/PL/2026 (Kepmen No. 95, 97 & 103 Tahun 2026)',
                 'repayment_hours' => '08.00 – 15.00 WIB (Hari Kerja)',

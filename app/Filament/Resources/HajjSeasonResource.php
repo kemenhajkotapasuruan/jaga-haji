@@ -52,6 +52,12 @@ class HajjSeasonResource extends Resource
                     Forms\Components\TextInput::make('hijri_year')->label('Tahun Hijriah')->numeric()->required(),
                     Forms\Components\TextInput::make('gregorian_year')->label('Tahun Masehi')->numeric()->required(),
                     Forms\Components\TextInput::make('name')->label('Nama Musim')->required(),
+                    Forms\Components\TextInput::make('allocated_quota')
+                        ->label('Alokasi Kuota Kota Pasuruan')
+                        ->numeric()
+                        ->minValue(0)
+                        ->default(219)
+                        ->helperText('Alokasi kuota resmi Kota Pasuruan untuk musim ini (misal: 219). Digunakan menghitung serapan & sisa kuota di Dashboard dan Landing Page.'),
                     Forms\Components\TextInput::make('default_bpih_amount')
                         ->label('Bipih Embarkasi Surabaya (Rp)')
                         ->numeric()
@@ -119,6 +125,11 @@ class HajjSeasonResource extends Resource
                     ->label('Musim Haji')
                     ->weight('bold')
                     ->description(fn (HajjSeason $r) => $r->regulation_ref ?: 'Dasar SE belum diisi'),
+                Tables\Columns\TextColumn::make('allocated_quota')
+                    ->label('Alokasi Kuota')
+                    ->badge()
+                    ->color('success')
+                    ->formatStateUsing(fn ($state) => $state ? number_format((int) $state) . ' Jamaah' : 'Belum diatur'),
                 Tables\Columns\TextColumn::make('default_bpih_amount')->label('Bipih (Rp)')->money('IDR'),
                 Tables\Columns\TextColumn::make('stage1_period')
                     ->label('Pelunasan Thp I')

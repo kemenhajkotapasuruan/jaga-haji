@@ -339,21 +339,48 @@
                                 <span class="w-1.5 h-1.5 rounded-full bg-[#0f6938] animate-pulse"></span>
                                 Ringkasan Kesiapan &mdash; {{ $activeTabLabel }}
                             </span>
+                            @if (($stats['allocated_quota'] ?? 0) > 0)
+                                <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#0f6938]/10 text-[#0f6938] border border-[#0f6938]/25">
+                                    Alokasi Kuota Kota Pasuruan: {{ number_format($stats['allocated_quota']) }} Jamaah
+                                </span>
+                            @endif
                             <span class="text-xs text-stone-500">Data agregat real-time Kota Pasuruan</span>
                         </div>
                         <p class="text-sm sm:text-[15px] text-stone-700 leading-relaxed">
                             @if ($selectedQuotaGroup === 'all')
-                                Dari <strong class="text-kemenhaj-dark" data-stat="total_jamaah">{{ number_format($stats['total_jamaah']) }}</strong> jamaah dalam daftar estimasi musim ini, sebanyak
+                                @if (($stats['allocated_quota'] ?? 0) > 0 && ! $selectedDistrictId && ! $selectedKbihuId)
+                                    Dari <strong class="text-[#0f6938]">alokasi kuota {{ number_format($stats['allocated_quota']) }} jamaah</strong> (daftar berhak lunas aktif: <strong class="text-kemenhaj-dark" data-stat="total_jamaah">{{ number_format($stats['total_jamaah']) }}</strong>), sebanyak
+                                @else
+                                    Dari <strong class="text-kemenhaj-dark" data-stat="total_jamaah">{{ number_format($stats['total_jamaah']) }}</strong> jamaah dalam daftar estimasi musim ini, sebanyak
+                                @endif
                             @else
                                 Khusus kategori <strong class="text-kemenhaj-goldDeep">{{ $activeTabLabel }}</strong>: dari <strong class="text-kemenhaj-dark" data-stat="total_jamaah">{{ number_format($stats['total_jamaah']) }}</strong> jamaah terdata, sebanyak
                             @endif
                             <strong class="text-kemenhaj-dark" data-stat="berangkat">{{ number_format($stats['berangkat']) }} jamaah</strong> telah menyatakan rencana berangkat
                             <span class="text-stone-500">(<span data-stat="tunda">{{ number_format($stats['tunda']) }}</span> tunda, <span data-stat="belum_konfirmasi">{{ number_format($stats['belum_konfirmasi']) }}</span> menunggu konfirmasi)</span>.
                             Hingga saat ini, <strong class="text-[#0f6938]" data-stat="istithaah">{{ number_format($stats['istithaah']) }}</strong> dinyatakan sehat (Istithaah),
-                            <strong class="text-kemenhaj-goldDeep" data-stat="lunas">{{ number_format($stats['lunas']) }}</strong> telah lunas biaya haji,
+                            <strong class="text-kemenhaj-goldDeep" data-stat="lunas">{{ number_format($stats['lunas']) }}</strong> telah lunas biaya haji
+                            @if (($stats['is_city_wide_all'] ?? false) && ($stats['allocated_quota'] ?? 0) > 0)
+                                <span class="text-stone-600">(<strong class="text-[#0f6938]"><span data-stat="pct_kuota_lunas">{{ $stats['pct_kuota_lunas'] }}</span>%</strong> dari kuota {{ number_format($stats['allocated_quota']) }}, sisa <strong data-stat="sisa_kuota">{{ number_format($stats['sisa_kuota']) }}</strong> kuota)</span>,
+                            @else
+                                ,
+                            @endif
                             <strong class="text-[#0f6938]" data-stat="visa_terima">{{ number_format($stats['visa_terima']) }}</strong> lolos Paspor &amp; BioVisa, sehingga
                             <strong class="text-[#0f6938] underline decoration-[#0f6938]/30 underline-offset-2"><span data-stat="ready_to_fly">{{ number_format($stats['ready_to_fly']) }}</span> jamaah (<span data-stat="pct_ready">{{ $stats['pct_ready'] }}</span>%) telah 100% Siap Terbang</strong>.
                         </p>
+                        @if (($stats['is_city_wide_all'] ?? false) && ($stats['allocated_quota'] ?? 0) > 0)
+                            <div class="pt-2">
+                                <div class="flex flex-wrap items-center justify-between gap-2 text-xs mb-1">
+                                    <span class="font-semibold text-kemenhaj-dark">Serapan Alokasi Kuota Kota Pasuruan ({{ number_format($stats['allocated_quota']) }} Jamaah)</span>
+                                    <span class="font-bold text-[#0f6938]">
+                                        <span data-stat="lunas">{{ number_format($stats['lunas']) }}</span> / {{ number_format($stats['allocated_quota']) }} (<span data-stat="pct_kuota_lunas">{{ $stats['pct_kuota_lunas'] }}</span>%) &bull; Sisa Kuota: <span data-stat="sisa_kuota">{{ number_format($stats['sisa_kuota']) }}</span>
+                                    </span>
+                                </div>
+                                <div class="w-full h-2.5 rounded-full bg-stone-200/80 overflow-hidden">
+                                    <div class="h-full rounded-full bg-gradient-to-r from-[#c9a961] via-[#22a05b] to-[#0f6938] transition-all duration-500" data-bar="pct_kuota_lunas" style="width: {{ min(100, $stats['pct_kuota_lunas']) }}%"></div>
+                                </div>
+                            </div>
+                        @endif
                         <p class="text-xs text-stone-500 pt-0.5">
                             Ingin melihat progres persyaratan Anda secara pribadi? Buka menu
                             <a href="{{ route('public.cek-status') }}" class="font-semibold text-kemenhaj-goldDeep hover:underline">Cek Status</a>
@@ -470,14 +497,27 @@
                             </span>
                         </div>
                         <h3 class="text-xs font-semibold text-stone-600 mt-2">Lunas Biaya Haji (BPIH)</h3>
-                        <p class="text-3xl font-bold text-kemenhaj-dark mt-1" data-stat="lunas">{{ number_format($stats['lunas']) }}</p>
+                        <p class="text-3xl font-bold text-kemenhaj-dark mt-1">
+                            <span data-stat="lunas">{{ number_format($stats['lunas']) }}</span>
+                            @if (($stats['is_city_wide_all'] ?? false) && ($stats['allocated_quota'] ?? 0) > 0)
+                                <span class="text-sm font-semibold text-stone-400">/ {{ number_format($stats['allocated_quota']) }}</span>
+                            @endif
+                        </p>
                     </div>
                     <div class="mt-3 space-y-1.5">
+                        @php
+                            $lunasBarKey = (($stats['is_city_wide_all'] ?? false) && ($stats['allocated_quota'] ?? 0) > 0) ? 'pct_kuota_lunas' : 'pct_lunas';
+                            $lunasBarVal = (($stats['is_city_wide_all'] ?? false) && ($stats['allocated_quota'] ?? 0) > 0) ? $stats['pct_kuota_lunas'] : $stats['pct_lunas'];
+                        @endphp
                         <div class="w-full h-1.5 rounded-full bg-stone-100 overflow-hidden">
-                            <div class="h-full rounded-full bg-gradient-to-r from-[#c9a961] to-[#b8941e] transition-all duration-500" data-bar="pct_lunas" style="width: {{ min(100, $stats['pct_lunas']) }}%"></div>
+                            <div class="h-full rounded-full bg-gradient-to-r from-[#c9a961] to-[#b8941e] transition-all duration-500" data-bar="{{ $lunasBarKey }}" style="width: {{ min(100, $lunasBarVal) }}%"></div>
                         </div>
                         <p class="text-[11px] text-kemenhaj-goldDeep font-medium leading-snug" data-stat-sub="lunas">
-                            {{ $stats['pct_lunas'] }}% sudah melunasi di bank penerima
+                            @if (($stats['is_city_wide_all'] ?? false) && ($stats['allocated_quota'] ?? 0) > 0)
+                                {{ $stats['pct_kuota_lunas'] }}% serapan kuota &bull; Sisa kuota: {{ number_format($stats['sisa_kuota']) }}
+                            @else
+                                {{ $stats['pct_lunas'] }}% sudah melunasi di bank penerima
+                            @endif
                             @if (($stats['lunas_mut_out'] ?? 0) > 0)
                                 &bull; Mutasi keluar: +{{ number_format($stats['lunas_mut_out']) }}
                             @endif
@@ -1057,7 +1097,10 @@
                     if (subL) {
                         const extraL = ((s.lunas_mut_out || 0) > 0 ? ` • Mutasi keluar: +${fmtNum(s.lunas_mut_out)}` : '')
                             + ((s.lunas_tunda_batal || 0) > 0 ? ` • Tunda: ${fmtNum(s.lunas_tunda_batal)}` : '');
-                        subL.textContent = `${s.pct_lunas}% sudah melunasi di bank penerima${extraL}`;
+                        const baseL = (s.is_city_wide_all && (s.allocated_quota || 0) > 0)
+                            ? `${s.pct_kuota_lunas}% serapan kuota • Sisa kuota: ${fmtNum(s.sisa_kuota)}`
+                            : `${s.pct_lunas}% sudah melunasi di bank penerima`;
+                        subL.textContent = `${baseL}${extraL}`;
                     }
                     const subV = document.querySelector('[data-stat-sub="visa"]');
                     if (subV) subV.textContent = `${s.pct_visa}% lolos verifikasi & rekam biometrik`;

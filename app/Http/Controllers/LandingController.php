@@ -156,6 +156,11 @@ class LandingController extends Controller
         $readyToFly = (int) ($kpi->ready_to_fly ?? 0);
         $jamaahPendampingan = max(0, $berangkat - $readyToFly);
 
+        $allocatedQuota = (int) ($activeSeason?->allocated_quota ?? 0);
+        $isCityWideAll = ! $selectedDistrictId && ! $selectedKbihuId && $selectedQuotaGroup === 'all';
+        $sisaKuota = $allocatedQuota > 0 ? max(0, $allocatedQuota - $lunas) : 0;
+        $pctKuotaLunas = $allocatedQuota > 0 ? (int) round(($lunas / $allocatedQuota) * 100) : 0;
+
         $pctBerangkat = $total > 0 ? (int) round(($berangkat / $total) * 100) : 0;
         $pctIstithaah = $berangkat > 0 ? (int) round(($istithaah / $berangkat) * 100) : 0;
         $pctLunas = $berangkat > 0 ? (int) round(($lunas / $berangkat) * 100) : 0;
@@ -539,6 +544,10 @@ class LandingController extends Controller
         ];
 
         $stats = [
+            'allocated_quota' => $allocatedQuota,
+            'is_city_wide_all' => $isCityWideAll,
+            'sisa_kuota' => $sisaKuota,
+            'pct_kuota_lunas' => $pctKuotaLunas,
             'total_jamaah' => $total,
             'berangkat' => $berangkat,
             'belum_konfirmasi' => $belumKonfirmasi,

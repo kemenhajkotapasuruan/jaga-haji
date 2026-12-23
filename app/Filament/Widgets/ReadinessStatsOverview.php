@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Models\HajjSeason;
 use App\Services\Dashboard\ReadinessAnalyticsService;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
@@ -20,6 +21,16 @@ class ReadinessStatsOverview extends BaseWidget
     {
         $analytics = app(ReadinessAnalyticsService::class);
         $filters = $this->filters ?? [];
+        $season = ! empty($filters['hajj_season_id'])
+            ? HajjSeason::find((int) $filters['hajj_season_id'])
+            : HajjSeason::active();
+        $allocatedQuota = (int) ($season?->allocated_quota ?? 0);
+        $user = auth()->user();
+        $isCityWide = empty($filters['district_id'])
+            && empty($filters['kbihu_id'])
+            && empty($filters['quota_category'])
+            && ! $user?->isAdminKbihu()
+            && ! $user?->isPetugasKua();
         $joined = $analytics->baseJoinedQuery($filters);
         $notOut = ReadinessAnalyticsService::NOT_MUTATED_OUT_SQL;
         $activeNonTunda = ReadinessAnalyticsService::ACTIVE_NON_TUNDA_SQL;
@@ -79,6 +90,9 @@ class ReadinessStatsOverview extends BaseWidget
 
         $pctBerangkat = $totalActive > 0 ? round(($berangkat / $totalActive) * 100) : 0;
         $pctLunas = $berangkat > 0 ? round(($lunas / $berangkat) * 100) : 0;
+        $useQuotaTarget = $isCityWide && $allocatedQuota > 0;
+        $sisaKuota = $useQuotaTarget ? max(0, $allocatedQuota - $lunas) : 0;
+        $pctKuotaLunas = $useQuotaTarget ? round(($lunas / $allocatedQuota) * 100) : $pctLunas;
         $pctDam = $lunas > 0 ? round(($damSudah / $lunas) * 100) : ($berangkat > 0 ? round(($damSudah / $berangkat) * 100) : 0);
         $pctPaspor = $berangkat > 0 ? round(($pasporBerangkatTerkumpul / $berangkat) * 100) : 0;
 
@@ -92,8 +106,15 @@ class ReadinessStatsOverview extends BaseWidget
         if ($lunasTundaBatal > 0) {
             $lunasExtras[] = "Tunda/Batal: {$lunasTundaBatal}";
         }
-        $lunasDesc = "{$pctLunas}% dari aktif Berangkat"
+        $lunasBaseDesc = $useQuotaTarget
+            ? "Serapan Kuota: {$pctKuotaLunas}% • " . ($sisaKuota > 0 ? "Sisa Kuota: {$sisaKuota}" : 'Kuota Terpenuhi')
+            : "{$pctLunas}% dari aktif Berangkat";
+        $lunasDesc = $lunasBaseDesc
             . ($lunasExtras !== [] ? ' • ' . implode(' • ', $lunasExtras) : '');
+
+        $berangkatDesc = $useQuotaTarget
+            ? "Alokasi Kuota: {$allocatedQuota} • Berhak Lunas: {$totalActive} • Ready: {$readyToFly} • Mutasi: -{$mutasiKeluar} | +{$mutasiMasuk}"
+            : "Kuota Aktif: {$totalActive} ({$pctBerangkat}%) • Ready: {$readyToFly} • Mutasi Keluar: -{$mutasiKeluar} | Masuk: +{$mutasiMasuk}";
 
         $cardClickAttrs = [
             'class' => 'cursor-pointer transition duration-150 hover:ring-2 hover:ring-[#b8941e]/60 hover:shadow-md',
@@ -102,7 +123,7 @@ class ReadinessStatsOverview extends BaseWidget
 
         return [
             Stat::make('Jamaah Aktif Siap Berangkat', number_format($berangkat))
-                ->description("Kuota Aktif: {$totalActive} ({$pctBerangkat}%) • Ready: {$readyToFly} • Mutasi Keluar: -{$mutasiKeluar} | Masuk: +{$mutasiMasuk}")
+                ->description($berangkatDesc)
                 ->descriptionIcon('heroicon-m-users')
                 ->color('primary')
                 ->url($analytics->monitoringUrl($filters, [
@@ -131,7 +152,7 @@ class ReadinessStatsOverview extends BaseWidget
                 ]))
                 ->extraAttributes($cardClickAttrs),
 
-            Stat::make('Sudah Lunas BPIH', number_format($lunas))
+            Stat::make('Sudah Lunas BPIH', $useQuotaTarget ? number_format($lunas) . ' / ' . number_format($allocatedQuota) : number_format($lunas))
                 ->description($lunasDesc)
                 ->descriptionIcon('heroicon-m-banknotes')
                 ->color('success')
