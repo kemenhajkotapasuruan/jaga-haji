@@ -98,8 +98,8 @@ class HajjSeasonResource extends Resource
                 ->columns(2)
                 ->schema([
                     Forms\Components\DatePicker::make('stage2_doc_deadline')
-                        ->label('Batas Entri Penggabungan & Pendampingan (SISKOHAT)')
-                        ->helperText('SE S-102/PL/2026: paling lambat 14 Desember 2026 (Pendamping Lansia, Disabilitas, Penggabungan Mahram/Keluarga).')
+                        ->label('Batas Entri Usulan Tahap II — Penggabungan, Pendampingan & Gagal Sistem (SISKOHAT)')
+                        ->helperText('SE S-102/PL/2026: paling lambat 14 Desember 2026. Setelah melewati tanggal ini, fitur usulan Gagal Sistem → Tahap II otomatis dinonaktifkan.')
                         ->columnSpanFull(),
                     Forms\Components\DatePicker::make('passport_deadline')
                         ->label('Batas Waktu Pengumpulan Dokumen Paspor')

@@ -286,13 +286,20 @@ class MitigationEngineService
                     ? "MELEWATI batas Pelunasan Tahap I ({$stage1DateFmt}, terlambat " . abs($daysLeft) . ' hari)'
                     : "tersisa {$daysLeft} hari menuju batas Pelunasan Tahap I ({$stage1DateFmt})";
 
+                $isSysFailOpen = $season->isSystemFailureProposalOpen($today);
+                $sysFailLimit = \App\Models\HajjSeason::formatDateShort($season->systemFailureDeadline());
+
                 $triggered['MIT-THP1-01'] = [
                     'category' => $this->getRules()->get('MIT-THP1-01')?->category ?? 'PELUNASAN',
                     'severity' => $isOverdue ? 'CRITICAL' : ($this->getRules()->get('MIT-THP1-01')?->severity ?? 'HIGH'),
                     'title' => $isOverdue
-                        ? 'Pelunasan Tahap I Terlewat — Cek Gagal Sistem / Eskalasi Tahap II'
+                        ? ($isSysFailOpen
+                            ? 'Pelunasan Tahap I Terlewat — Cek Gagal Sistem / Eskalasi Tahap II'
+                            : 'Pelunasan Tahap I Terlewat (Usulan Gagal Sistem Ditutup)')
                         : 'Batas Pelunasan Tahap I Mendekat',
-                    'description' => "Jamaah berhak lunas Tahap I belum melunasi Bipih; {$statusTxt}. Jika terkendala gagal sistem BPS/Siskohat atau hambatan verifikasi, tandai Gagal Sistem agar masuk kesempatan Pelunasan Tahap II ({$season->stage2PeriodLabel()}).",
+                    'description' => $isSysFailOpen
+                        ? "Jamaah berhak lunas Tahap I belum melunasi Bipih; {$statusTxt}. Jika terkendala gagal sistem BPS/Siskohat atau hambatan verifikasi, tandai Gagal Sistem agar masuk kesempatan Pelunasan Tahap II ({$season->stage2PeriodLabel()})."
+                        : "Jamaah berhak lunas Tahap I belum melunasi Bipih; {$statusTxt}. Jadwal usulan Gagal Sistem sudah ditutup (batas {$sysFailLimit}); koordinasikan konfirmasi Tunda/Batal atau cek status pelunasan terbaru di SISKOHAT.",
                 ];
             }
         }

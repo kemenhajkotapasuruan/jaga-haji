@@ -89,6 +89,31 @@ class HajjSeason extends Model
         return $this->final_deadline ? 's.d. ' . self::formatDateShort($this->final_deadline) : 'Belum diatur';
     }
 
+    /**
+     * Batas akhir pengajuan / entri usulan Gagal Sistem -> Tahap II.
+     * Mengacu pada batas entri usulan Tahap II di SISKOHAT (stage2_doc_deadline),
+     * atau fallback ke batas akhir pelunasan Tahap II (final_deadline) bila belum diisi.
+     */
+    public function systemFailureDeadline(): ?Carbon
+    {
+        return $this->stage2_doc_deadline ?? $this->final_deadline;
+    }
+
+    /**
+     * Cek apakah fitur usulan Gagal Sistem masih dibuka pada tanggal tertentu (inklusif s.d. tanggal batas).
+     */
+    public function isSystemFailureProposalOpen(?Carbon $at = null): bool
+    {
+        $deadline = $this->systemFailureDeadline();
+        if (! $deadline) {
+            return true;
+        }
+
+        $today = ($at ?? Carbon::today())->copy()->startOfDay();
+
+        return $today->lte($deadline->copy()->startOfDay());
+    }
+
     public function enrollments(): HasMany
     {
         return $this->hasMany(PilgrimEnrollment::class);

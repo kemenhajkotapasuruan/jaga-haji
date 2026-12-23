@@ -242,7 +242,7 @@ class PilgrimEnrollmentResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->with(['pilgrim.district', 'pilgrim.subdistrict', 'kbihu', 'healthRecord', 'payment', 'document'])
+            ->with(['hajjSeason', 'pilgrim.district', 'pilgrim.subdistrict', 'kbihu', 'healthRecord', 'payment', 'document'])
             ->withCount('openMitigationCases')
             ->forUser(auth()->user());
     }
@@ -316,9 +316,21 @@ class PilgrimEnrollmentResource extends Resource
                                 ->helperText('Nonaktifkan jika jamaah tidak masuk daftar Berhak Lunas pada musim ini (data tetap tersimpan di Data Jamaah).'),
                             Forms\Components\Toggle::make('is_system_failure')
                                 ->label('Gagal Sistem Tahap I (Diberi Kesempatan Tahap II)')
+                                ->disabled(fn (?PilgrimEnrollment $record) => ! (($record?->hajjSeason ?? HajjSeason::active())?->isSystemFailureProposalOpen() ?? true))
+                                ->helperText(function (?PilgrimEnrollment $record): ?string {
+                                    $season = $record?->hajjSeason ?? HajjSeason::active();
+                                    if ($season && ! $season->isSystemFailureProposalOpen()) {
+                                        $limit = HajjSeason::formatDateShort($season->systemFailureDeadline());
+
+                                        return "Fitur usulan Gagal Sistem dinonaktifkan karena sudah melewati jadwal batas entri ({$limit}).";
+                                    }
+
+                                    return null;
+                                })
                                 ->live(),
                             Forms\Components\TextInput::make('system_failure_note')
                                 ->label('Keterangan Gagal Sistem')
+                                ->disabled(fn (?PilgrimEnrollment $record) => ! (($record?->hajjSeason ?? HajjSeason::active())?->isSystemFailureProposalOpen() ?? true))
                                 ->visible(fn (Forms\Get $get) => (bool) $get('is_system_failure')),
                             Forms\Components\Select::make('kbihu_id')
                                 ->label('KBIHU')
@@ -873,7 +885,8 @@ class PilgrimEnrollmentResource extends Resource
                     ->label('Gagal Sistem → Thp II')
                     ->icon('heroicon-m-arrow-uturn-right')
                     ->color('info')
-                    ->visible(fn (PilgrimEnrollment $r) => $r->repayment_stage === 'TAHAP_1'
+                    ->visible(fn (PilgrimEnrollment $r) => ($r->hajjSeason?->isSystemFailureProposalOpen() ?? true)
+                        && $r->repayment_stage === 'TAHAP_1'
                         && ! $r->is_system_failure
                         && ! $r->isCadangan()
                         && $r->payment?->payment_status !== 'LUNAS'
@@ -887,6 +900,18 @@ class PilgrimEnrollmentResource extends Resource
                             ->required(),
                     ])
                     ->action(function (PilgrimEnrollment $record, array $data) {
+                        $season = $record->hajjSeason ?? HajjSeason::active();
+                        if ($season && ! $season->isSystemFailureProposalOpen()) {
+                            $limit = HajjSeason::formatDateShort($season->systemFailureDeadline());
+                            Notification::make()
+                                ->title('Usulan Gagal Sistem Sudah Ditutup')
+                                ->body("Fitur usulan Gagal Sistem dinonaktifkan karena sudah melewati batas jadwal ({$limit}).")
+                                ->warning()
+                                ->send();
+
+                            return;
+                        }
+
                         $record->update([
                             'repayment_stage' => 'TAHAP_2',
                             'stage2_reason' => 'GAGAL_SISTEM',
@@ -948,7 +973,8 @@ class PilgrimEnrollmentResource extends Resource
                         ->label('Gagal Sistem → Tahap II (Kolektif)')
                         ->icon('heroicon-m-arrow-uturn-right')
                         ->color('info')
-                        ->visible(fn () => auth()->user()?->canManageOperations() ?? false)
+                        ->visible(fn () => (HajjSeason::active()?->isSystemFailureProposalOpen() ?? true)
+                            && (auth()->user()?->canManageOperations() ?? false))
                         ->form([
                             Forms\Components\Textarea::make('system_failure_note')
                                 ->label('Keterangan Gagal Sistem Kolektif (BPS / Siskohat)')
@@ -965,10 +991,16 @@ class PilgrimEnrollmentResource extends Resource
                             $skipPaid = (bool) ($data['skip_paid'] ?? true);
                             $moved = 0;
                             $skipped = 0;
+                            $closedCount = 0;
 
-                            $records->loadMissing(['payment', 'pilgrim']);
+                            $records->loadMissing(['payment', 'pilgrim', 'hajjSeason']);
 
                             foreach ($records as $record) {
+                                if ($record->hajjSeason && ! $record->hajjSeason->isSystemFailureProposalOpen()) {
+                                    $closedCount++;
+                                    continue;
+                                }
+
                                 $isAlreadyStage2 = $record->repayment_stage === 'TAHAP_2' && $record->is_system_failure;
                                 $isMutatedOut = $record->departure_status === 'MUTASI_KELUAR'
                                     || in_array($record->mutation_status, ['MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI'], true);
@@ -990,6 +1022,16 @@ class PilgrimEnrollmentResource extends Resource
                                 $moved++;
                             }
 
+                            if ($closedCount > 0 && $moved === 0) {
+                                Notification::make()
+                                    ->title('Usulan Gagal Sistem Sudah Ditutup')
+                                    ->body('Fitur usulan Gagal Sistem dinonaktifkan karena sudah melewati jadwal batas entri musim yang dipilih.')
+                                    ->warning()
+                                    ->send();
+
+                                return;
+                            }
+
                             Notification::make()
                                 ->title("Pengajuan Kolektif Selesai ({$moved} Jamaah Dipindahkan)")
                                 ->body($skipped > 0
@@ -1003,7 +1045,8 @@ class PilgrimEnrollmentResource extends Resource
                         ->label('Batalkan Gagal Sistem → Kembali Tahap I')
                         ->icon('heroicon-m-arrow-uturn-left')
                         ->color('gray')
-                        ->visible(fn () => auth()->user()?->canManageOperations() ?? false)
+                        ->visible(fn () => (HajjSeason::active()?->isSystemFailureProposalOpen() ?? true)
+                            && (auth()->user()?->canManageOperations() ?? false))
                         ->requiresConfirmation()
                         ->modalDescription('Hanya jamaah berstatus Gagal Sistem (Tahap II) yang akan dikembalikan ke Tahap I.')
                         ->deselectRecordsAfterCompletion()
@@ -1039,7 +1082,8 @@ class PilgrimEnrollmentResource extends Resource
                     ->label('Kolektif Gagal Sistem → Thp II')
                     ->icon('heroicon-o-document-plus')
                     ->color('info')
-                    ->visible(fn () => auth()->user()?->canManageOperations() ?? false)
+                    ->visible(fn () => (HajjSeason::active()?->isSystemFailureProposalOpen() ?? true)
+                        && (auth()->user()?->canManageOperations() ?? false))
                     ->modalHeading('Pengajuan Kolektif Gagal Sistem → Pelunasan Tahap II')
                     ->modalDescription('Tempel daftar Nomor Porsi (1 nomor per baris, atau dipisahkan koma/spasi) untuk memindahkan banyak jamaah Tahap I ke Tahap II sekaligus.')
                     ->form([
@@ -1063,6 +1107,19 @@ class PilgrimEnrollmentResource extends Resource
                             ->default(true),
                     ])
                     ->action(function (array $data): void {
+                        $seasonId = (int) $data['hajj_season_id'];
+                        $selectedSeason = HajjSeason::find($seasonId);
+                        if ($selectedSeason && ! $selectedSeason->isSystemFailureProposalOpen()) {
+                            $limit = HajjSeason::formatDateShort($selectedSeason->systemFailureDeadline());
+                            Notification::make()
+                                ->title('Usulan Gagal Sistem Sudah Ditutup')
+                                ->body("Fitur usulan Gagal Sistem untuk {$selectedSeason->name} dinonaktifkan karena sudah melewati jadwal batas entri ({$limit}).")
+                                ->warning()
+                                ->send();
+
+                            return;
+                        }
+
                         preg_match_all('/\d{8,15}/', (string) ($data['porsi_list'] ?? ''), $matches);
                         $porsis = array_values(array_unique($matches[0] ?? []));
 
@@ -1075,7 +1132,6 @@ class PilgrimEnrollmentResource extends Resource
                             return;
                         }
 
-                        $seasonId = (int) $data['hajj_season_id'];
                         $skipPaid = (bool) ($data['skip_paid'] ?? true);
                         $engine = app(MitigationEngineService::class);
 
