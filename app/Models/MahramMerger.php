@@ -22,6 +22,8 @@ class MahramMerger extends Model
         'merged_city',
         'merged_address',
         'merged_registered_at',
+        'depart_from_home_city',
+        'home_city_detection_source',
         'merger_type',
         'letter_no',
         'letter_date',
@@ -40,6 +42,7 @@ class MahramMerger extends Model
 
     protected $casts = [
         'merged_registered_at' => 'date',
+        'depart_from_home_city' => 'boolean',
         'letter_date' => 'date',
         'proposed_at' => 'date',
         'approved_at' => 'date',

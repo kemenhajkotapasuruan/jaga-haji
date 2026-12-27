@@ -8,6 +8,7 @@ use App\Models\MahramMerger;
 use App\Models\MitigationCase;
 use App\Models\Pilgrim;
 use App\Models\PilgrimEnrollment;
+use App\Models\PilgrimMutation;
 use App\Services\Mitigation\MitigationEngineService;
 
 class MahramWorkflowService
@@ -41,10 +42,9 @@ class MahramWorkflowService
     }
 
     /**
-     * True jika Porsi Awal berada di luar Kota Pasuruan (artinya jamaah Kota Pasuruan
-     * mengajukan penggabungan/pendampingan ke Kab/Kota lain -> TIDAK tercatat di Monitoring & Data Jamaah Kota Pasuruan).
+     * Cek apakah Kab/Kota Porsi Awal aslinya berada di luar Kota Pasuruan.
      */
-    public function isOutboundToOtherCity(MahramMerger $merger): bool
+    public function isPrimaryOutsideHomeCity(MahramMerger $merger): bool
     {
         $primaryCity = $this->normalizeCity($merger->primary_city);
 
@@ -52,7 +52,6 @@ class MahramWorkflowService
             return ! $this->isHomeCity($primaryCity);
         }
 
-        // Fallback: jika primary_city kosong, cek apakah porsi awal terdaftar di DB Kota Pasuruan
         $cleanPrimary = preg_replace('/\D+/', '', (string) $merger->primary_no_porsi);
         if ($cleanPrimary !== '') {
             $primary = Pilgrim::where('no_porsi', $cleanPrimary)->first();
@@ -64,12 +63,122 @@ class MahramWorkflowService
         return false;
     }
 
+    /**
+     * Lapis 1: Cek apakah Porsi Awal (yang asalnya luar kota) memiliki Mutasi Masuk aktif ke Kota Pasuruan.
+     */
+    public function hasPrimaryIncomingMutation(MahramMerger $merger): bool
+    {
+        $cleanPrimary = preg_replace('/\D+/', '', (string) $merger->primary_no_porsi);
+        if ($cleanPrimary === '') {
+            return false;
+        }
+
+        $seasonId = $merger->hajj_season_id ?: HajjSeason::active()?->id;
+
+        $hasMutation = PilgrimMutation::query()
+            ->when($seasonId, fn ($q) => $q->where('hajj_season_id', $seasonId))
+            ->where('no_porsi', $cleanPrimary)
+            ->where('direction', 'MASUK')
+            ->where('status', '!=', 'DITOLAK')
+            ->exists();
+
+        if ($hasMutation) {
+            return true;
+        }
+
+        return PilgrimEnrollment::query()
+            ->when($seasonId, fn ($q) => $q->where('hajj_season_id', $seasonId))
+            ->whereIn('mutation_status', ['MUTASI_MASUK_PROSES', 'MUTASI_MASUK_SELESAI'])
+            ->whereHas('pilgrim', fn ($p) => $p->where('no_porsi', $cleanPrimary))
+            ->exists();
+    }
+
+    /**
+     * Lapis 2: Cek apakah Porsi Gabung sudah terverifikasi masuk Daftar Berhak Lunas Kota Pasuruan (SISKOHAT).
+     */
+    public function hasMergedEligibleInHomeCity(MahramMerger $merger): bool
+    {
+        $cleanMerged = preg_replace('/\D+/', '', (string) $merger->merged_no_porsi);
+        if ($cleanMerged === '') {
+            return false;
+        }
+
+        $seasonId = $merger->hajj_season_id ?: HajjSeason::active()?->id;
+
+        return PilgrimEnrollment::query()
+            ->when($seasonId, fn ($q) => $q->where('hajj_season_id', $seasonId))
+            ->where('is_eligible_repayment', true)
+            ->whereNotNull('eligible_verified_at')
+            ->whereHas('pilgrim', fn ($p) => $p->where('no_porsi', $cleanMerged))
+            ->exists();
+    }
+
+    /**
+     * Tentukan sumber deteksi jika Porsi Awal asalnya luar kota tetapi tetap berangkat dari Kota Pasuruan:
+     * - 'MUTASI_MASUK' : Porsi Awal tercatat Mutasi Masuk ke Kota Pasuruan
+     * - 'BERHAK_LUNAS' : Porsi Gabung masuk daftar Berhak Lunas Tahap II Kota Pasuruan
+     * - 'MANUAL'       : Ditandai eksplisit oleh petugas melalui toggle "Berangkat dari Kota Pasuruan"
+     */
+    public function detectHomeDepartureSource(MahramMerger $merger): ?string
+    {
+        if (! $this->isPrimaryOutsideHomeCity($merger)) {
+            return null;
+        }
+
+        if ($this->hasPrimaryIncomingMutation($merger)) {
+            return 'MUTASI_MASUK';
+        }
+
+        if ($this->hasMergedEligibleInHomeCity($merger)) {
+            return 'BERHAK_LUNAS';
+        }
+
+        if ((bool) $merger->depart_from_home_city) {
+            return $merger->home_city_detection_source ?: 'MANUAL';
+        }
+
+        return null;
+    }
+
+    /**
+     * True jika Porsi Awal asalnya luar kota namun terdeteksi/ditandai berangkat dari Kota Pasuruan.
+     */
+    public function isHomeDepartureOverride(MahramMerger $merger): bool
+    {
+        return $this->detectHomeDepartureSource($merger) !== null;
+    }
+
+    /**
+     * True jika Porsi Awal berada di luar Kota Pasuruan DAN TIDAK ada sinyal berangkat dari Kota Pasuruan
+     * (tidak ditandai manual, Porsi Awal tidak Mutasi Masuk, dan Porsi Gabung tidak ada di Berhak Lunas Kota Pasuruan).
+     */
+    public function isOutboundToOtherCity(MahramMerger $merger): bool
+    {
+        if (! $this->isPrimaryOutsideHomeCity($merger)) {
+            return false;
+        }
+
+        return $this->detectHomeDepartureSource($merger) === null;
+    }
+
     public function getDirectionLabel(MahramMerger $merger): string
     {
         if ($this->isOutboundToOtherCity($merger)) {
             $dest = trim((string) $merger->primary_city) ?: 'Kab/Kota Lain';
 
             return "Gabung ke Luar Kota ({$dest})";
+        }
+
+        $overrideSource = $this->detectHomeDepartureSource($merger);
+        if ($overrideSource !== null) {
+            $primaryOrigin = trim((string) $merger->primary_city) ?: 'Luar Kota';
+            $viaLabel = match ($overrideSource) {
+                'MUTASI_MASUK' => 'via Mutasi Masuk Porsi Awal',
+                'BERHAK_LUNAS' => 'via Berhak Lunas Kota Pasuruan',
+                default => 'ditandai petugas',
+            };
+
+            return "Porsi Awal {$primaryOrigin} → Berangkat dari Kota Pasuruan ({$viaLabel})";
         }
 
         if ($this->isCrossCity($merger)) {
@@ -100,8 +209,34 @@ class MahramWorkflowService
         $cleanPrimary = preg_replace('/\D+/', '', (string) $merger->primary_no_porsi);
         $cleanMerged = preg_replace('/\D+/', '', (string) $merger->merged_no_porsi);
 
+        // Evaluasi 3 lapis deteksi untuk Porsi Awal Luar Kota yang berangkat dari Kota Pasuruan
+        $overrideSource = $this->detectHomeDepartureSource($merger);
+
+        if ($overrideSource !== null) {
+            if (! $merger->depart_from_home_city || $merger->home_city_detection_source !== $overrideSource) {
+                $merger->updateQuietly([
+                    'depart_from_home_city' => true,
+                    'home_city_detection_source' => $overrideSource,
+                ]);
+                $merger->depart_from_home_city = true;
+                $merger->home_city_detection_source = $overrideSource;
+            }
+            $viaText = match ($overrideSource) {
+                'MUTASI_MASUK' => 'Porsi Awal tercatat Mutasi Masuk ke Kota Pasuruan',
+                'BERHAK_LUNAS' => 'Porsi Gabung masuk daftar resmi Berhak Lunas Tahap II Kota Pasuruan',
+                default => 'ditandai Berangkat dari Kota Pasuruan oleh petugas',
+            };
+            $actions[] = "Terdeteksi berangkat dari Kota Pasuruan ({$viaText}) — tetap dicatat sebagai Jamaah Kota Pasuruan di Data Jamaah & Monitoring.";
+        } elseif (! $this->isPrimaryOutsideHomeCity($merger) && ($merger->depart_from_home_city || $merger->home_city_detection_source !== null)) {
+            $merger->updateQuietly([
+                'depart_from_home_city' => false,
+                'home_city_detection_source' => null,
+            ]);
+        }
+
         // ATURAN KHUSUS: Jika Jamaah Kota Pasuruan menggabung / mendampingi ke Kab/Kota Lain
-        // (Porsi Awal di luar Kota Pasuruan) -> TIDAK dicatat dalam Data Monitoring maupun Data Jamaah.
+        // (Porsi Awal di luar Kota Pasuruan dan TIDAK ada sinyal berangkat dari Kota Pasuruan)
+        // -> TIDAK dicatat dalam Data Monitoring maupun Data Jamaah.
         if ($this->isOutboundToOtherCity($merger)) {
             $removed = $this->excludeOutboundPilgrim($cleanMerged, $merger->merged_pilgrim_id, $season->id);
 
@@ -110,6 +245,8 @@ class MahramWorkflowService
                 'merged_no_porsi' => $cleanMerged !== '' ? $cleanMerged : $merger->merged_no_porsi,
                 'primary_pilgrim_id' => null,
                 'merged_pilgrim_id' => null,
+                'depart_from_home_city' => false,
+                'home_city_detection_source' => null,
             ]);
 
             $dest = trim((string) $merger->primary_city) ?: 'Kab/Kota Lain';
@@ -126,7 +263,7 @@ class MahramWorkflowService
             ];
         }
 
-        // 1. Cari / tautkan Porsi Awal (Kota Pasuruan) & Porsi Gabung (Dalam Kota atau Luar Kota)
+        // 1. Cari / tautkan Porsi Awal & Porsi Gabung
         $primaryPilgrim = $cleanPrimary !== ''
             ? Pilgrim::where('no_porsi', $cleanPrimary)->first()
             : ($merger->primary_pilgrim_id ? Pilgrim::find($merger->primary_pilgrim_id) : null);
@@ -135,17 +272,19 @@ class MahramWorkflowService
             ? Pilgrim::where('no_porsi', $cleanMerged)->first()
             : ($merger->merged_pilgrim_id ? Pilgrim::find($merger->merged_pilgrim_id) : null);
 
-        // Jika Porsi Gabung / Pendamping (baik dari dalam Kota Pasuruan maupun luar kota) belum ada di Data Jamaah -> buat otomatis
+        // Jika Porsi Gabung / Pendamping belum ada di Data Jamaah -> buat otomatis
         if (! $mergedPilgrim && $cleanMerged !== '') {
             $mergedPilgrim = Pilgrim::create([
                 'no_porsi' => $cleanMerged,
                 'full_name' => $merger->merged_name ?: 'JAMAAH PENGGABUNGAN',
                 'address' => $merger->merged_address,
-                'city_name' => $merger->merged_city ?: self::HOME_CITY,
+                'city_name' => $overrideSource !== null ? self::HOME_CITY : ($merger->merged_city ?: self::HOME_CITY),
                 'province_name' => $merger->province_name ?: 'JAWA TIMUR',
                 'registered_at' => $merger->merged_registered_at,
             ]);
-            $originLabel = $this->isCrossCity($merger) ? "dari luar kota ({$merger->merged_city})" : 'dalam Kota Pasuruan';
+            $originLabel = $overrideSource !== null
+                ? 'berangkat dari Kota Pasuruan'
+                : ($this->isCrossCity($merger) ? "dari luar kota ({$merger->merged_city})" : 'dalam Kota Pasuruan');
             $actions[] = "Data Jamaah porsi gabung/pendamping {$originLabel} ({$cleanMerged}) otomatis dimasukkan ke Data Jamaah.";
         }
 
@@ -210,6 +349,7 @@ class MahramWorkflowService
                     'quota_category' => $quotaCategory,
                     'repayment_stage' => 'TAHAP_2',
                     'stage2_reason' => $stage2Reason,
+                    'is_eligible_repayment' => $merger->status !== 'DITOLAK',
                     'kbihu_id' => $primaryEnrollment?->kbihu_id,
                     'embarkation_code' => $primaryEnrollment?->embarkation_code ?? 'SUB',
                     'departure_status' => $merger->status === 'DISETUJUI' ? 'BERANGKAT' : ($merger->status === 'DITOLAK' ? 'TUNDA' : 'BELUM_KONFIRMASI'),
@@ -226,6 +366,7 @@ class MahramWorkflowService
 
                 if ($merger->status === 'DISETUJUI') {
                     $updates['departure_status'] = 'BERANGKAT';
+                    $updates['is_eligible_repayment'] = true;
                     $siskoh = $season->stage2_doc_deadline ? HajjSeason::formatDateShort($season->stage2_doc_deadline) : 'batas SE';
                     $stage2 = $season->stage2PeriodLabel();
                     $actions[] = "Usulan DISETUJUI — porsi gabung aktif BERANGKAT & dibuka untuk Pelunasan Tahap II (entri SISKOHAT maks. {$siskoh}, pelunasan {$stage2}).";
@@ -258,9 +399,59 @@ class MahramWorkflowService
         return [
             'is_outbound' => false,
             'is_cross_city' => $this->isCrossCity($merger),
+            'is_home_override' => $overrideSource !== null,
+            'detection_source' => $overrideSource,
             'stage2_reason' => $stage2Reason,
             'actions' => $actions,
         ];
+    }
+
+    /**
+     * Sinkronisasi balik dari MutationWorkflowService:
+     * Ketika Porsi Awal (dari luar kota) tercatat Mutasi Masuk ke Kota Pasuruan (atau dibatalkan/dihapus),
+     * otomatis perbarui semua usulan Penggabungan Mahram / Pendamping Lansia yang mengacu ke Porsi Awal tersebut.
+     *
+     * @return array<int, string>
+     */
+    public function syncByPrimaryMutation(string $noPorsi, int $hajjSeasonId, bool $isIncomingActive): array
+    {
+        $cleanPorsi = preg_replace('/\D+/', '', $noPorsi);
+        if ($cleanPorsi === '') {
+            return [];
+        }
+
+        $mergers = MahramMerger::where('hajj_season_id', $hajjSeasonId)
+            ->where('primary_no_porsi', $cleanPorsi)
+            ->get();
+
+        if ($mergers->isEmpty()) {
+            return [];
+        }
+
+        $allActions = [];
+
+        foreach ($mergers as $merger) {
+            if ($isIncomingActive) {
+                if ($this->isPrimaryOutsideHomeCity($merger)) {
+                    $merger->updateQuietly([
+                        'depart_from_home_city' => true,
+                        'home_city_detection_source' => 'MUTASI_MASUK',
+                    ]);
+                }
+            } elseif ($merger->home_city_detection_source === 'MUTASI_MASUK') {
+                $merger->updateQuietly([
+                    'depart_from_home_city' => false,
+                    'home_city_detection_source' => null,
+                ]);
+            }
+
+            $res = $this->syncMerger($merger->fresh());
+            foreach ($res['actions'] ?? [] as $msg) {
+                $allActions[] = "[Penggabungan {$merger->merged_no_porsi}] {$msg}";
+            }
+        }
+
+        return $allActions;
     }
 
     /**

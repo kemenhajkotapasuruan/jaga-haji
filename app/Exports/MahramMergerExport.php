@@ -82,7 +82,9 @@ class MahramMergerExport extends DefaultValueBinder implements FromCollection, S
             $isOutbound = $workflow->isOutboundToOtherCity($m);
             $arah = $isOutbound
                 ? 'Ke Luar Kota (Arsip)'
-                : ($workflow->isCrossCity($m) ? 'Dari Luar Kota ke Kota Pasuruan' : 'Dalam Kota Pasuruan');
+                : ($workflow->isHomeDepartureOverride($m)
+                    ? $workflow->getDirectionLabel($m)
+                    : ($workflow->isCrossCity($m) ? 'Dari Luar Kota ke Kota Pasuruan' : 'Dalam Kota Pasuruan'));
 
             $jenis = match ($m->merger_type) {
                 'MAHRAM_SUAMI_ISTRI' => 'Penggabungan Mahram (Suami/Istri)',

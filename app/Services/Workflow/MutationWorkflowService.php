@@ -107,6 +107,17 @@ class MutationWorkflowService
             $this->mitigationEngine->evaluateEnrollment($enrollment->fresh());
         }
 
+        // Lapis 1 (Lintas Layanan): Jika jamaah ini Mutasi Masuk ke Kota Pasuruan dan menjadi Porsi Awal
+        // pada usulan Penggabungan Mahram / Pendamping Lansia, otomatis aktifkan porsi penggabungnya di Kota Pasuruan.
+        if ($direction === 'MASUK' && $cleanPorsi !== '') {
+            $mergerActions = app(MahramWorkflowService::class)->syncByPrimaryMutation(
+                $cleanPorsi,
+                $season->id,
+                $mutation->status !== 'DITOLAK'
+            );
+            $actions = array_merge($actions, $mergerActions);
+        }
+
         return [
             'direction' => $direction,
             'is_past_deadline' => $isPastDeadline,
@@ -246,6 +257,16 @@ class MutationWorkflowService
         $enrollment->update($updates);
         $this->mitigationEngine->evaluateEnrollment($enrollment->fresh());
 
-        return ['Status mutasi pada Monitoring dikembalikan ke normal (NONE) dan tiket mitigasi dievaluasi ulang.'];
+        $actions = ['Status mutasi pada Monitoring dikembalikan ke normal (NONE) dan tiket mitigasi dievaluasi ulang.'];
+
+        if ($mutation->direction === 'MASUK') {
+            $cleanPorsi = preg_replace('/\D+/', '', (string) $mutation->no_porsi);
+            if ($cleanPorsi !== '') {
+                $mergerActions = app(MahramWorkflowService::class)->syncByPrimaryMutation($cleanPorsi, $seasonId, false);
+                $actions = array_merge($actions, $mergerActions);
+            }
+        }
+
+        return $actions;
     }
 }

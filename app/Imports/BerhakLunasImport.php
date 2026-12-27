@@ -2,8 +2,10 @@
 
 namespace App\Imports;
 
+use App\Models\MahramMerger;
 use App\Models\Pilgrim;
 use App\Models\PilgrimEnrollment;
+use App\Services\Workflow\MahramWorkflowService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -184,6 +186,31 @@ class BerhakLunasImport extends BaseSheetImport
 
             if ($repaymentStage === 'TAHAP_2') {
                 $stage2EligiblePilgrimIds[] = $pilgrim->id;
+
+                // Lapis 2 (Berhak Lunas Tahap II Kota Pasuruan):
+                // Jika jamaah ini muncul di daftar resmi Berhak Lunas Kota Pasuruan sebagai MAHRAM / PENDAMPING LANSIA,
+                // pastikan record Penggabungan Mahram terkait (meski Porsi Awalnya luar kota) ditandai berangkat dari Kota Pasuruan
+                // agar tidak terhapus apabila file Penggabungan diimpor ulang di kemudian hari.
+                if (in_array($quotaCategory, ['PENGGABUNGAN_MAHRAM', 'PENDAMPING_LANSIA'], true)) {
+                    $mahramSvc = app(MahramWorkflowService::class);
+                    $linkedMergers = MahramMerger::where('hajj_season_id', $this->hajjSeasonId)
+                        ->where('merged_no_porsi', $noPorsi)
+                        ->get();
+
+                    foreach ($linkedMergers as $linkedMerger) {
+                        $mergerUpdates = [];
+                        if ($linkedMerger->merged_pilgrim_id !== $pilgrim->id) {
+                            $mergerUpdates['merged_pilgrim_id'] = $pilgrim->id;
+                        }
+                        if ($mahramSvc->isPrimaryOutsideHomeCity($linkedMerger) && ! $linkedMerger->depart_from_home_city) {
+                            $mergerUpdates['depart_from_home_city'] = true;
+                            $mergerUpdates['home_city_detection_source'] = 'BERHAK_LUNAS';
+                        }
+                        if (! empty($mergerUpdates)) {
+                            $linkedMerger->updateQuietly($mergerUpdates);
+                        }
+                    }
+                }
             } else {
                 $stage1EligiblePilgrimIds[] = $pilgrim->id;
             }

@@ -17,6 +17,13 @@ class ManageMahramMergers extends ManageRecords
     {
         return [
             Actions\CreateAction::make()
+                ->mutateFormDataUsing(function (array $data): array {
+                    if (! empty($data['depart_from_home_city'])) {
+                        $data['home_city_detection_source'] = 'MANUAL';
+                    }
+
+                    return $data;
+                })
                 ->after(function (MahramMerger $record) {
                     $res = app(MahramWorkflowService::class)->syncMerger($record->fresh());
                     if (! empty($res['actions'])) {

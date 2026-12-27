@@ -121,8 +121,16 @@ class MahramMergerResource extends Resource
                         }),
                     Forms\Components\TextInput::make('primary_name')->label('Nama Porsi Awal')->required(),
                     Forms\Components\TextInput::make('primary_age')->label('Umur')->numeric(),
-                    Forms\Components\TextInput::make('primary_city')->label('Kab/Kota Porsi Awal')->default('KOTA PASURUAN'),
+                    Forms\Components\TextInput::make('primary_city')
+                        ->label('Kab/Kota Porsi Awal')
+                        ->default('KOTA PASURUAN')
+                        ->live(onBlur: true),
                     Forms\Components\Textarea::make('primary_address')->label('Alamat Porsi Awal')->columnSpanFull(),
+                    Forms\Components\Toggle::make('depart_from_home_city')
+                        ->label('Berangkat dari Kota Pasuruan (Porsi Awal Luar Kota)')
+                        ->helperText('Aktifkan jika Porsi Awal berasal dari luar Kota Pasuruan, namun jamaah tetap berangkat dari Kota Pasuruan (otomatis aktif jika Porsi Awal Mutasi Masuk atau Porsi Gabung masuk Berhak Lunas Tahap II Kota Pasuruan).')
+                        ->visible(fn (Forms\Get $get): bool => (bool) $get('depart_from_home_city') || ! app(MahramWorkflowService::class)->isHomeCity($get('primary_city')))
+                        ->columnSpanFull(),
                 ]),
             Forms\Components\Section::make('Data Porsi Gabung (Pendamping / Mahram)')
                 ->columns(2)
@@ -212,6 +220,10 @@ class MahramMergerResource extends Resource
                             return 'Ke Luar Kota — Tidak masuk Monitoring & Data Jamaah';
                         }
 
+                        if ($svc->isHomeDepartureOverride($record)) {
+                            return $svc->getDirectionLabel($record) . ' — Masuk Monitoring & Data Jamaah';
+                        }
+
                         return $svc->isCrossCity($record)
                             ? 'Dari Luar Kota — Masuk Monitoring & Data Jamaah'
                             : 'Dalam Kota Pasuruan — Masuk Monitoring & Data Jamaah';
@@ -257,8 +269,14 @@ class MahramMergerResource extends Resource
                     ])
                     ->query(function (Builder $query, array $data) {
                         return match ($data['value'] ?? null) {
-                            'MASUK_KOTA' => $query->whereRaw("REPLACE(UPPER(COALESCE(primary_city, '')), ' ', '') LIKE '%KOTAPASURUAN%'"),
-                            'KELUAR_KOTA' => $query->whereRaw("REPLACE(UPPER(COALESCE(primary_city, '')), ' ', '') NOT LIKE '%KOTAPASURUAN%' AND COALESCE(primary_city, '') != ''"),
+                            'MASUK_KOTA' => $query->where(function (Builder $q) {
+                                $q->where('depart_from_home_city', true)
+                                    ->orWhereRaw("REPLACE(UPPER(COALESCE(primary_city, '')), ' ', '') LIKE '%KOTAPASURUAN%'");
+                            }),
+                            'KELUAR_KOTA' => $query->where(function (Builder $q) {
+                                $q->where('depart_from_home_city', false)
+                                    ->orWhereNull('depart_from_home_city');
+                            })->whereRaw("REPLACE(UPPER(COALESCE(primary_city, '')), ' ', '') NOT LIKE '%KOTAPASURUAN%' AND COALESCE(primary_city, '') != ''"),
                             default => $query,
                         };
                     }),
@@ -444,6 +462,16 @@ class MahramMergerResource extends Resource
                             ->send();
                     }),
                 Tables\Actions\EditAction::make()
+                    ->mutateFormDataUsing(function (array $data, MahramMerger $record): array {
+                        $departHome = (bool) ($data['depart_from_home_city'] ?? false);
+                        if ($departHome && ! $record->depart_from_home_city) {
+                            $data['home_city_detection_source'] = 'MANUAL';
+                        } elseif (! $departHome) {
+                            $data['home_city_detection_source'] = null;
+                        }
+
+                        return $data;
+                    })
                     ->after(function (MahramMerger $record) {
                         $res = app(MahramWorkflowService::class)->syncMerger($record->fresh());
                         if (! empty($res['actions'])) {
