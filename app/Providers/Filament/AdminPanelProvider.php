@@ -31,8 +31,10 @@ class AdminPanelProvider extends PanelProvider
             ->path('admin')
             ->login()
             ->brandName('JAGA HAJI Kota Pasuruan')
+            ->brandLogo(fn () => view('filament.brand-logo'))
+            ->brandLogoHeight('2.4rem')
             ->favicon(asset('favicon.ico'))
-            ->font('Poppins')
+            ->font('Plus Jakarta Sans')
             ->sidebarCollapsibleOnDesktop()
             ->colors([
                 'primary' => [
@@ -50,7 +52,7 @@ class AdminPanelProvider extends PanelProvider
                 ],
                 'gray' => Color::Stone,
                 'danger' => Color::hex('#dc2626'),
-                'warning' => Color::hex('#f59e0b'),
+                'warning' => Color::hex('#d97706'),
                 'info' => Color::hex('#b8925a'),
                 'success' => Color::hex('#0f6938'),
             ])
@@ -86,74 +88,43 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->renderHook(
                 PanelsRenderHook::HEAD_END,
-                fn () => new HtmlString(
-                    '<link rel="icon" type="image/png" sizes="32x32" href="' . e(asset('favicon-32x32.png')) . '">'
-                    . '<link rel="icon" type="image/png" sizes="16x16" href="' . e(asset('favicon-16x16.png')) . '">'
-                    . '<link rel="apple-touch-icon" sizes="180x180" href="' . e(asset('apple-touch-icon.png')) . '">'
-                    . '<link rel="preconnect" href="https://fonts.googleapis.com">'
-                    . '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
-                    . '<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">'
-                    . '<style>'
-                    . ':root { --haji-gold: #c9a961; --haji-gold-dark: #b8941e; --haji-bronze: #b8925a; --haji-dark: #1a1410; --haji-ivory: #faf7ee; }'
-                    . 'html:not(.dark) body.fi-body { background-color: #faf7ee !important; color: #1a1410; }'
-                    . 'html:not(.dark) .fi-sidebar { background-color: #ffffff; border-right: 1px solid rgba(201, 169, 97, 0.25); }'
-                    . 'html:not(.dark) .fi-topbar nav { background-color: #ffffff; border-bottom: 1px solid rgba(201, 169, 97, 0.28); }'
-                    . '.fi-logo, .fi-header-heading, .fi-simple-header-heading { font-family: "Amiri", Georgia, serif !important; letter-spacing: 0.01em; }'
-                    . 'html:not(.dark) .fi-logo { color: #1a1410 !important; }'
-                    . 'html:not(.dark) .fi-simple-main { border: 1px solid rgba(201, 169, 97, 0.35); box-shadow: 0 10px 30px rgba(201, 169, 97, 0.14); }'
-                    // Premium JAGA HAJI Sidebar & Submenu styling (responsive light & dark mode)
-                    . '.fi-sidebar-nav { padding: 1.2rem 1.1rem !important; row-gap: 0.75rem !important; }'
-                    . '.fi-sidebar-nav-groups { row-gap: 0.65rem !important; margin-inline: 0 !important; }'
-                    . '.fi-sidebar-group { row-gap: 0.35rem !important; }'
-                    . '.fi-sidebar-group-button { padding: 0.5rem 0.65rem !important; border-radius: 0.7rem !important; background: rgba(250, 247, 238, 0.82); border: 1px solid rgba(201, 169, 97, 0.22); transition: all 180ms ease; }'
-                    . '.fi-sidebar-group-button:hover { background: rgba(201, 169, 97, 0.14); border-color: rgba(201, 169, 97, 0.48); }'
-                    . 'html.dark .fi-sidebar-group-button { background: rgba(201, 169, 97, 0.06); border-color: rgba(201, 169, 97, 0.18); }'
-                    . 'html.dark .fi-sidebar-group-button:hover { background: rgba(201, 169, 97, 0.14); border-color: rgba(201, 169, 97, 0.38); }'
-                    . '.fi-sidebar-group-label { display: flex; align-items: center; gap: 0.45rem; font-size: 0.7rem !important; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700 !important; color: #8c6b12 !important; line-height: 1.2 !important; }'
-                    . '.fi-sidebar-group-label::before { content: ""; width: 0.38rem; height: 0.38rem; border-radius: 2px; transform: rotate(45deg); background: linear-gradient(135deg, #c9a961, #9e7c16); flex-shrink: 0; }'
-                    . 'html.dark .fi-sidebar-group-label { color: #e6ca82 !important; }'
-                    . '.fi-sidebar-group-collapse-button { width: 1.65rem !important; height: 1.65rem !important; border-radius: 0.48rem !important; color: #9e7c16 !important; background: rgba(201, 169, 97, 0.14) !important; border: 1px solid rgba(201, 169, 97, 0.28) !important; margin: 0 !important; transition: all 180ms ease !important; }'
-                    . '.fi-sidebar-group-collapse-button:hover { background: rgba(201, 169, 97, 0.28) !important; color: #684f16 !important; }'
-                    . 'html.dark .fi-sidebar-group-collapse-button { color: #e6ca82 !important; background: rgba(201, 169, 97, 0.14) !important; border-color: rgba(201, 169, 97, 0.28) !important; }'
-                    . '.fi-sidebar-item-button { position: relative; border-radius: 0.72rem !important; border: 1px solid transparent; transition: all 180ms ease; }'
-                    . 'html:not(.dark) .fi-sidebar-item-button:hover { background-color: rgba(201, 169, 97, 0.10) !important; }'
-                    . 'html:not(.dark) .fi-sidebar-item.fi-active > div > .fi-sidebar-item-button, html:not(.dark) .fi-sidebar-item.fi-active > .fi-sidebar-item-button { background: linear-gradient(135deg, rgba(201, 169, 97, 0.22) 0%, rgba(250, 242, 216, 0.80) 100%) !important; border-color: rgba(184, 148, 30, 0.42) !important; box-shadow: 0 3px 10px rgba(184, 148, 30, 0.14) !important; }'
-                    . 'html.dark .fi-sidebar-item.fi-active > div > .fi-sidebar-item-button, html.dark .fi-sidebar-item.fi-active > .fi-sidebar-item-button { background: rgba(201, 169, 97, 0.18) !important; border-color: rgba(201, 169, 97, 0.40) !important; }'
-                    . '.fi-sidebar-item.fi-active > div > .fi-sidebar-item-button::before, .fi-sidebar-item.fi-active > .fi-sidebar-item-button::before { content: ""; position: absolute; left: 4px; top: 22%; bottom: 22%; width: 3px; border-radius: 9999px; background: linear-gradient(180deg, #c9a961, #9e7c16); }'
-                    . '.fi-sidebar-sub-group-items .fi-sidebar-item.fi-active > div > .fi-sidebar-item-button::before { display: none; }'
-                    . '.fi-sidebar-sub-group-items { margin: 0.25rem 0 0.35rem 0.5rem; padding: 0.35rem; border-radius: 0.85rem; background: linear-gradient(180deg, rgba(250, 242, 216, 0.65) 0%, rgba(255, 248, 231, 0.35) 100%); border: 1px solid rgba(201, 169, 97, 0.32); border-left: 3px solid #c9a961; gap: 0.2rem !important; }'
-                    . 'html.dark .fi-sidebar-sub-group-items { background: rgba(201, 169, 97, 0.08); border-color: rgba(201, 169, 97, 0.25); border-left-color: #c9a961; }'
-                    . '.fi-sidebar-sub-group-items .fi-sidebar-item-button { padding: 0.45rem 0.65rem !important; border-radius: 0.6rem !important; transition: all 180ms ease; }'
-                    . 'html:not(.dark) .fi-sidebar-sub-group-items .fi-sidebar-item-button:hover { background-color: rgba(201, 169, 97, 0.18) !important; transform: translateX(3px); }'
-                    . 'html.dark .fi-sidebar-sub-group-items .fi-sidebar-item-button:hover { background-color: rgba(201, 169, 97, 0.16) !important; transform: translateX(3px); }'
-                    . 'html:not(.dark) .fi-sidebar-sub-group-items .fi-sidebar-item.fi-active > div > .fi-sidebar-item-button, html:not(.dark) .fi-sidebar-sub-group-items .fi-sidebar-item.fi-active > .fi-sidebar-item-button { background: linear-gradient(90deg, rgba(201, 169, 97, 0.32) 0%, rgba(255, 252, 242, 0.95) 100%) !important; border: 1px solid rgba(184, 148, 30, 0.42); box-shadow: 0 2px 8px rgba(184, 148, 30, 0.15) !important; }'
-                    . 'html.dark .fi-sidebar-sub-group-items .fi-sidebar-item.fi-active > div > .fi-sidebar-item-button, html.dark .fi-sidebar-sub-group-items .fi-sidebar-item.fi-active > .fi-sidebar-item-button { background: rgba(201, 169, 97, 0.22) !important; border: 1px solid rgba(201, 169, 97, 0.45); }'
-                    . '.fi-sidebar-sub-group-items .fi-sidebar-item-grouped-border { width: 1rem !important; height: 1rem !important; }'
-                    . '.fi-sidebar-sub-group-items .fi-sidebar-item-grouped-border > div:not(.rounded-full) { display: none !important; }'
-                    . '.fi-sidebar-sub-group-items .fi-sidebar-item-grouped-border > div.rounded-full { width: 0.45rem !important; height: 0.45rem !important; background-color: #c9a961 !important; transition: all 180ms ease; }'
-                    . '.fi-sidebar-sub-group-items .fi-sidebar-item.fi-active .fi-sidebar-item-grouped-border > div.rounded-full { background-color: #0f6938 !important; box-shadow: 0 0 0 3px rgba(15, 105, 56, 0.22); transform: scale(1.15); }'
-                    . '.fi-sidebar-sub-group-items .fi-sidebar-item-label { font-size: 0.8125rem !important; }'
-                    . 'html:not(.dark) .fi-sidebar-sub-group-items .fi-sidebar-item.fi-active .fi-sidebar-item-label { color: #7f6113 !important; font-weight: 600 !important; }'
-                    . '.fi-sidebar-sub-group-items .fi-badge { border-radius: 9999px !important; font-weight: 600 !important; font-size: 0.68rem !important; padding-inline: 0.48rem !important; }'
-                    . '.fi-sidebar-item-row { display: flex; align-items: center; gap: 0.35rem; width: 100%; }'
-                    . '.fi-sidebar-item-row > .fi-sidebar-item-button { flex: 1 1 0%; min-width: 0; }'
-                    . '.fi-submenu-toggle { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 1.65rem; height: 1.65rem; border-radius: 0.48rem; color: #9e7c16; background: rgba(201, 169, 97, 0.14); border: 1px solid rgba(201, 169, 97, 0.28); cursor: pointer; transition: all 180ms ease; }'
-                    . '.fi-submenu-toggle:hover { background: rgba(201, 169, 97, 0.28); border-color: #c9a961; color: #684f16; box-shadow: 0 2px 6px rgba(184, 148, 30, 0.18); }'
-                    . '.fi-submenu-toggle[aria-expanded="true"] { background: linear-gradient(135deg, rgba(201, 169, 97, 0.24), rgba(250, 242, 216, 0.78)); border-color: rgba(184, 148, 30, 0.45); color: #7f6113; }'
-                    . 'html.dark .fi-submenu-toggle { color: #e6ca82; background: rgba(201, 169, 97, 0.14); border-color: rgba(201, 169, 97, 0.28); }'
-                    . 'html.dark .fi-submenu-toggle:hover { background: rgba(201, 169, 97, 0.25); border-color: #c9a961; color: #f3e1b0; }'
-                    . '.fi-submenu-toggle-icon { width: 1rem; height: 1rem; transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1); }'
-                    . '.fi-submenu-toggle[aria-expanded="false"] .fi-submenu-toggle-icon { transform: rotate(-90deg); }'
-                    . '.fi-submenu-toggle[aria-expanded="true"] .fi-submenu-toggle-icon { transform: rotate(0deg); }'
-                    . '</style>'
+                function (): HtmlString {
+                    $themeCssPath = public_path('css/jaga-haji-brisk-theme.css');
+                    $themeVersion = file_exists($themeCssPath) ? (string) filemtime($themeCssPath) : '1';
+
+                    return new HtmlString(
+                        '<link rel="icon" type="image/png" sizes="32x32" href="' . e(asset('favicon-32x32.png')) . '">'
+                        . '<link rel="icon" type="image/png" sizes="16x16" href="' . e(asset('favicon-16x16.png')) . '">'
+                        . '<link rel="apple-touch-icon" sizes="180x180" href="' . e(asset('apple-touch-icon.png')) . '">'
+                        . '<link rel="preconnect" href="https://fonts.googleapis.com">'
+                        . '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
+                        . '<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&display=swap" rel="stylesheet">'
+                        . '<link rel="stylesheet" href="' . e(asset('css/jaga-haji-brisk-theme.css') . '?v=' . $themeVersion) . '">'
+                    );
+                }
+            )
+            ->renderHook(
+                PanelsRenderHook::AUTH_LOGIN_FORM_BEFORE,
+                fn (): HtmlString => new HtmlString(
+                    '<div class="jh-login-banner">'
+                    . '<div class="jh-login-emblem">'
+                    . '<img src="' . e(asset('images/logo-kemenhaj.png')) . '" alt="Logo Kemenhaj Kota Pasuruan">'
+                    . '</div>'
+                    . '<span class="jh-login-pill">Kemenhaj Kota Pasuruan</span>'
+                    . '<div class="jh-login-title">JAGA HAJI</div>'
+                    . '<div class="jh-login-subtitle">Sistem Monitoring Kesiapan &amp; Mitigasi Jamaah Haji</div>'
+                    . '</div>'
                 )
             )
             ->renderHook(
                 PanelsRenderHook::AUTH_LOGIN_FORM_AFTER,
-                fn () => new HtmlString(
-                    '<div class="mt-4 pt-4 border-t border-stone-200 dark:border-stone-700 flex items-center justify-between text-xs text-stone-600 dark:text-stone-400">'
-                    . '<a href="' . e(url('/')) . '" class="hover:text-[#9e7c16] font-medium">&larr; Kembali ke Beranda</a>'
-                    . '<a href="' . e(url('/cek-status')) . '" class="hover:text-[#9e7c16] font-medium">Cek Status Jamaah</a>'
+                fn (): HtmlString => new HtmlString(
+                    '<div class="jh-login-footer">'
+                    . '<div class="jh-login-links">'
+                    . '<a href="' . e(url('/')) . '" class="jh-login-link">&larr; Kembali ke Beranda</a>'
+                    . '<a href="' . e(url('/cek-status')) . '" class="jh-login-link">Cek Status Jamaah &rarr;</a>'
+                    . '</div>'
+                    . '<div class="jh-login-credit">Portal Operasional Resmi &bull; Penyelenggaraan Haji &amp; Umrah Kota Pasuruan</div>'
                     . '</div>'
                 )
             );
