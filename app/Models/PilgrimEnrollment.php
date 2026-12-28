@@ -174,10 +174,13 @@ class PilgrimEnrollment extends Model
     public function scopeNotMutatedOut(Builder $query): Builder
     {
         return $query
-            ->where('pilgrim_enrollments.departure_status', '!=', 'MUTASI_KELUAR')
             ->where(function (Builder $q) {
                 $q->whereNull('pilgrim_enrollments.mutation_status')
-                    ->orWhereNotIn('pilgrim_enrollments.mutation_status', ['MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI']);
+                    ->orWhere('pilgrim_enrollments.mutation_status', '!=', 'MUTASI_KELUAR_SELESAI');
+            })
+            ->where(function (Builder $q) {
+                $q->where('pilgrim_enrollments.departure_status', '!=', 'MUTASI_KELUAR')
+                    ->orWhere('pilgrim_enrollments.mutation_status', 'MUTASI_KELUAR_PROSES');
             });
     }
 
@@ -190,7 +193,7 @@ class PilgrimEnrollment extends Model
     public function getIsReadyToFlyAttribute(): bool
     {
         return $this->departure_status === 'BERANGKAT'
-            && ! in_array($this->mutation_status, ['MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI'], true)
+            && $this->mutation_status !== 'MUTASI_KELUAR_SELESAI'
             && in_array($this->healthRecord?->istithaah_status, ['MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN'], true)
             && $this->payment?->payment_status === 'LUNAS'
             && $this->document?->verification_status === 'TERIMA'

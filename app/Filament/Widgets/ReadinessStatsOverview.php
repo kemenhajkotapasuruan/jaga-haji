@@ -37,7 +37,7 @@ class ReadinessStatsOverview extends BaseWidget
 
         $row = (clone $joined)->selectRaw("
             SUM(CASE WHEN {$notOut} THEN 1 ELSE 0 END) AS total_active,
-            SUM(CASE WHEN e.departure_status = 'MUTASI_KELUAR' OR e.mutation_status IN ('MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI') THEN 1 ELSE 0 END) AS mutasi_keluar,
+            SUM(CASE WHEN NOT ({$notOut}) THEN 1 ELSE 0 END) AS mutasi_keluar,
             SUM(CASE WHEN {$notOut} AND e.mutation_status IN ('MUTASI_MASUK_PROSES', 'MUTASI_MASUK_SELESAI') THEN 1 ELSE 0 END) AS mutasi_masuk,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' THEN 1 ELSE 0 END) AS berangkat,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'TUNDA' THEN 1 ELSE 0 END) AS tunda,

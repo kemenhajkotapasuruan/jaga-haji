@@ -164,12 +164,20 @@ class MutationWorkflowService
             ]);
             $actions[] = "Mutasi keluar ditolak — status jamaah dikembalikan ke kuota aktif Kota Pasuruan.";
         } else {
-            $enrollment->update([
-                'departure_status' => 'MUTASI_KELUAR',
+            $updates = [
                 'mutation_status' => 'MUTASI_KELUAR_PROSES',
                 'last_monitored_at' => now(),
-            ]);
-            $actions[] = "Ditandai MUTASI_KELUAR (tujuan: {$mutation->destination_city}) — langsung dikeluarkan dari hitungan Jamaah Aktif Berangkat di Dashboard secara realtime & dipantau hingga batas 10 Jan 2027.";
+            ];
+
+            // Selama status mutasi keluar masih DIAJUKAN / DIPROSES, jamaah tetap aktif di Monitoring
+            // & tidak dikeluarkan dari kuota Kota Pasuruan sampai statusnya menjadi SELESAI.
+            if ($enrollment->departure_status === 'MUTASI_KELUAR') {
+                $isPaid = $enrollment->payment?->payment_status === 'LUNAS';
+                $updates['departure_status'] = $isPaid ? 'BERANGKAT' : 'BELUM_KONFIRMASI';
+            }
+
+            $enrollment->update($updates);
+            $actions[] = "Mutasi keluar (tujuan: {$mutation->destination_city}) berstatus {$mutation->status} — jamaah tetap tampil di Monitoring aktif & kuota Kota Pasuruan sampai status mutasi menjadi SELESAI.";
         }
 
         return $actions;

@@ -11,9 +11,9 @@ use Illuminate\Support\Facades\DB;
 
 class ReadinessAnalyticsService
 {
-    public const NOT_MUTATED_OUT_SQL = "(e.departure_status != 'MUTASI_KELUAR' AND (e.mutation_status IS NULL OR e.mutation_status NOT IN ('MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI')))";
+    public const NOT_MUTATED_OUT_SQL = "((e.mutation_status IS NULL OR e.mutation_status != 'MUTASI_KELUAR_SELESAI') AND (e.departure_status != 'MUTASI_KELUAR' OR e.mutation_status = 'MUTASI_KELUAR_PROSES'))";
 
-    public const ACTIVE_NON_TUNDA_SQL = "(e.departure_status NOT IN ('TUNDA', 'BATAL', 'WAFAT', 'MUTASI_KELUAR') AND (e.mutation_status IS NULL OR e.mutation_status NOT IN ('MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI')))";
+    public const ACTIVE_NON_TUNDA_SQL = "(e.departure_status NOT IN ('TUNDA', 'BATAL', 'WAFAT') AND (e.mutation_status IS NULL OR e.mutation_status != 'MUTASI_KELUAR_SELESAI') AND (e.departure_status != 'MUTASI_KELUAR' OR e.mutation_status = 'MUTASI_KELUAR_PROSES'))";
 
     public function baseEnrollmentQuery(array $filters = []): Builder
     {

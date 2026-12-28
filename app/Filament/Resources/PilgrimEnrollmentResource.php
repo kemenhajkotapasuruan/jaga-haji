@@ -105,7 +105,7 @@ class PilgrimEnrollmentResource extends Resource
             ->where('is_eligible_repayment', true);
 
         $seasonCond = $seasonId ? 'hajj_season_id = ' . (int) $seasonId . ' AND ' : '';
-        $notMutatedOut = "(departure_status != 'MUTASI_KELUAR' AND (mutation_status IS NULL OR mutation_status NOT IN ('MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI')))";
+        $notMutatedOut = "((mutation_status IS NULL OR mutation_status != 'MUTASI_KELUAR_SELESAI') AND (departure_status != 'MUTASI_KELUAR' OR mutation_status = 'MUTASI_KELUAR_PROSES'))";
         $row = $query->selectRaw("
             COUNT(*) AS total,
             SUM(CASE
@@ -885,8 +885,8 @@ class PilgrimEnrollmentResource extends Resource
                         && ! $r->is_system_failure
                         && ! $r->isCadangan()
                         && $r->payment?->payment_status !== 'LUNAS'
-                        && $r->departure_status !== 'MUTASI_KELUAR'
-                        && ! in_array($r->mutation_status, ['MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI'], true)
+                        && $r->mutation_status !== 'MUTASI_KELUAR_SELESAI'
+                        && ($r->departure_status !== 'MUTASI_KELUAR' || $r->mutation_status === 'MUTASI_KELUAR_PROSES')
                         && (auth()->user()?->canManageOperations() ?? false))
                     ->form([
                         Forms\Components\Textarea::make('system_failure_note')
@@ -997,8 +997,8 @@ class PilgrimEnrollmentResource extends Resource
                                 }
 
                                 $isAlreadyStage2 = $record->repayment_stage === 'TAHAP_2' && $record->is_system_failure;
-                                $isMutatedOut = $record->departure_status === 'MUTASI_KELUAR'
-                                    || in_array($record->mutation_status, ['MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI'], true);
+                                $isMutatedOut = $record->mutation_status === 'MUTASI_KELUAR_SELESAI'
+                                    || ($record->departure_status === 'MUTASI_KELUAR' && $record->mutation_status !== 'MUTASI_KELUAR_PROSES');
                                 $isPaid = $record->payment?->payment_status === 'LUNAS';
 
                                 if ($isAlreadyStage2 || $record->isCadangan() || $isMutatedOut || ($skipPaid && $isPaid)) {
@@ -1149,8 +1149,8 @@ class PilgrimEnrollmentResource extends Resource
                             }
 
                             $isAlreadyStage2 = $enr->repayment_stage === 'TAHAP_2' && $enr->is_system_failure;
-                            $isMutatedOut = $enr->departure_status === 'MUTASI_KELUAR'
-                                || in_array($enr->mutation_status, ['MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI'], true);
+                            $isMutatedOut = $enr->mutation_status === 'MUTASI_KELUAR_SELESAI'
+                                || ($enr->departure_status === 'MUTASI_KELUAR' && $enr->mutation_status !== 'MUTASI_KELUAR_PROSES');
                             $isPaid = $enr->payment?->payment_status === 'LUNAS';
 
                             if ($isAlreadyStage2 || $enr->isCadangan() || $isMutatedOut || ($skipPaid && $isPaid)) {

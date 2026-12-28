@@ -488,7 +488,7 @@ class LandingController extends Controller
                 ->where('hajj_season_id', $activeSeason->id)
                 ->where('status', '!=', 'DITOLAK')
                 ->selectRaw("
-                    SUM(CASE WHEN direction = 'KELUAR' THEN 1 ELSE 0 END) AS keluar,
+                    SUM(CASE WHEN direction = 'KELUAR' AND status = 'SELESAI' THEN 1 ELSE 0 END) AS keluar,
                     SUM(CASE WHEN direction = 'MASUK' THEN 1 ELSE 0 END) AS masuk
                 ")
                 ->first()

@@ -104,7 +104,7 @@ class PaymentBpihImport extends BaseSheetImport
             if (
                 $isLunas
                 && ($enrollment->departure_status === 'BELUM_KONFIRMASI' || empty($enrollment->departure_status))
-                && ! in_array($enrollment->mutation_status, ['MUTASI_KELUAR_PROSES', 'MUTASI_KELUAR_SELESAI'], true)
+                && $enrollment->mutation_status !== 'MUTASI_KELUAR_SELESAI'
             ) {
                 $enrollment->update([
                     'departure_status' => 'BERANGKAT',
