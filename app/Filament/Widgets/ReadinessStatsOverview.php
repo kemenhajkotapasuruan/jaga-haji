@@ -41,7 +41,9 @@ class ReadinessStatsOverview extends BaseWidget
             SUM(CASE WHEN {$notOut} AND e.mutation_status IN ('MUTASI_MASUK_PROSES', 'MUTASI_MASUK_SELESAI') THEN 1 ELSE 0 END) AS mutasi_masuk,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' THEN 1 ELSE 0 END) AS berangkat,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'TUNDA' THEN 1 ELSE 0 END) AS tunda,
-            SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah,
+            SUM(CASE WHEN {$activeNonTunda} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah,
+            SUM(CASE WHEN NOT ({$notOut}) AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah_mut_out,
+            SUM(CASE WHEN {$notOut} AND e.departure_status IN ('TUNDA', 'BATAL', 'WAFAT') AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah_tunda_batal,
             SUM(CASE WHEN h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah_all,
             SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas,
             SUM(CASE WHEN NOT ({$notOut}) AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_mut_out,
@@ -68,7 +70,8 @@ class ReadinessStatsOverview extends BaseWidget
         $tunda = (int) ($row->tunda ?? 0);
         $istithaah = (int) ($row->istithaah ?? 0);
         $istithaahAll = (int) ($row->istithaah_all ?? 0);
-        $istithaahMutOut = max(0, $istithaahAll - $istithaah);
+        $istithaahMutOut = (int) ($row->istithaah_mut_out ?? 0);
+        $istithaahTundaBatal = (int) ($row->istithaah_tunda_batal ?? 0);
         $lunas = (int) ($row->lunas ?? 0);
         $lunasMutOut = (int) ($row->lunas_mut_out ?? 0);
         $lunasTundaBatal = (int) ($row->lunas_tunda_batal ?? 0);
@@ -96,8 +99,15 @@ class ReadinessStatsOverview extends BaseWidget
         $pctDam = $lunas > 0 ? round(($damSudah / $lunas) * 100) : ($berangkat > 0 ? round(($damSudah / $berangkat) * 100) : 0);
         $pctPaspor = $berangkat > 0 ? round(($pasporBerangkatTerkumpul / $berangkat) * 100) : 0;
 
-        $istithaahDesc = "Hasil Siskohatkes • Tunda: {$tunda}"
-            . ($istithaahMutOut > 0 ? " • Incl. mutasi keluar: {$istithaahAll}" : '');
+        $istithaahExtras = [];
+        if ($istithaahMutOut > 0) {
+            $istithaahExtras[] = "Mutasi keluar: +{$istithaahMutOut}";
+        }
+        if ($istithaahTundaBatal > 0) {
+            $istithaahExtras[] = "Tunda/Batal: {$istithaahTundaBatal}";
+        }
+        $istithaahDesc = 'Hasil Siskohatkes (Aktif)'
+            . ($istithaahExtras !== [] ? ' • ' . implode(' • ', $istithaahExtras) : '');
 
         $lunasExtras = [];
         if ($lunasMutOut > 0) {
@@ -148,6 +158,7 @@ class ReadinessStatsOverview extends BaseWidget
                 ->color('info')
                 ->url($analytics->monitoringUrl($filters, [
                     'exclude_mutasi_keluar' => ['isActive' => true],
+                    'departure_status' => ['values' => ['BERANGKAT', 'BELUM_KONFIRMASI']],
                     'istithaah' => ['values' => ['MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN']],
                 ]))
                 ->extraAttributes($cardClickAttrs),

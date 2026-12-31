@@ -89,7 +89,9 @@ class LandingController extends Controller
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BELUM_KONFIRMASI' THEN 1 ELSE 0 END) AS belum_konfirmasi,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'TUNDA' THEN 1 ELSE 0 END) AS tunda,
             SUM(CASE WHEN {$notOut} AND e.departure_status IN ('BATAL', 'WAFAT') THEN 1 ELSE 0 END) AS batal_wafat,
-            SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah,
+            SUM(CASE WHEN {$activeNonTunda} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah,
+            SUM(CASE WHEN NOT ({$notOut}) AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah_mut_out,
+            SUM(CASE WHEN {$notOut} AND e.departure_status IN ('TUNDA', 'BATAL', 'WAFAT') AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah_tunda_batal,
             SUM(CASE WHEN h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') THEN 1 ELSE 0 END) AS istithaah_all,
             SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas,
             SUM(CASE WHEN NOT ({$notOut}) AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_mut_out,
@@ -118,9 +120,9 @@ class LandingController extends Controller
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' AND {$isUrutPorsiSql} THEN 1 ELSE 0 END) AS reg_berangkat,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' AND {$isCadanganSql} THEN 1 ELSE 0 END) AS cad_berangkat,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' AND {$isPenggabunganSql} THEN 1 ELSE 0 END) AS gab_berangkat,
-            SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') AND {$isUrutPorsiSql} THEN 1 ELSE 0 END) AS reg_istithaah,
-            SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') AND {$isCadanganSql} THEN 1 ELSE 0 END) AS cad_istithaah,
-            SUM(CASE WHEN {$notOut} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') AND {$isPenggabunganSql} THEN 1 ELSE 0 END) AS gab_istithaah,
+            SUM(CASE WHEN {$activeNonTunda} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') AND {$isUrutPorsiSql} THEN 1 ELSE 0 END) AS reg_istithaah,
+            SUM(CASE WHEN {$activeNonTunda} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') AND {$isCadanganSql} THEN 1 ELSE 0 END) AS cad_istithaah,
+            SUM(CASE WHEN {$activeNonTunda} AND h.istithaah_status IN ('MEMENUHI', 'MEMENUHI_DENGAN_PENDAMPINGAN') AND {$isPenggabunganSql} THEN 1 ELSE 0 END) AS gab_istithaah,
             SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' AND {$isUrutPorsiSql} THEN 1 ELSE 0 END) AS reg_lunas,
             SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' AND {$isCadanganSql} THEN 1 ELSE 0 END) AS cad_lunas,
             SUM(CASE WHEN {$activeNonTunda} AND pay.payment_status = 'LUNAS' AND {$isPenggabunganSql} THEN 1 ELSE 0 END) AS gab_lunas,
@@ -142,7 +144,8 @@ class LandingController extends Controller
         $batalWafat = (int) ($kpi->batal_wafat ?? 0);
         $istithaah = (int) ($kpi->istithaah ?? 0);
         $istithaahAll = (int) ($kpi->istithaah_all ?? 0);
-        $istithaahMutOut = max(0, $istithaahAll - $istithaah);
+        $istithaahMutOut = (int) ($kpi->istithaah_mut_out ?? 0);
+        $istithaahTundaBatal = (int) ($kpi->istithaah_tunda_batal ?? 0);
         $lunas = (int) ($kpi->lunas ?? 0);
         $lunasMutOut = (int) ($kpi->lunas_mut_out ?? 0);
         $lunasTundaBatal = (int) ($kpi->lunas_tunda_batal ?? 0);
@@ -557,6 +560,7 @@ class LandingController extends Controller
             'istithaah' => $istithaah,
             'istithaah_all' => $istithaahAll,
             'istithaah_mut_out' => $istithaahMutOut,
+            'istithaah_tunda_batal' => $istithaahTundaBatal,
             'pct_istithaah' => $pctIstithaah,
             'lunas' => $lunas,
             'lunas_mut_out' => $lunasMutOut,
