@@ -36,8 +36,18 @@ class PilgrimEnrollment extends Model
         'delay_reason_note',
         'kloter_id',
         'kloter',
+        'kafilah',
         'rombongan',
         'regu',
+        'kloter_role',
+        'seat_order',
+        'business_class_priority',
+        'business_class_companion_for_id',
+        'is_disability',
+        'is_resti',
+        'is_delayed_prev_kloter',
+        'nusuk_card_status',
+        'nusuk_distributed_at',
         'suitcase_status',
         'has_suitcase',
         'has_uniform',
@@ -56,6 +66,10 @@ class PilgrimEnrollment extends Model
         'has_uniform' => 'boolean',
         'has_bracelet' => 'boolean',
         'has_manasik_book' => 'boolean',
+        'is_disability' => 'boolean',
+        'is_resti' => 'boolean',
+        'is_delayed_prev_kloter' => 'boolean',
+        'nusuk_distributed_at' => 'datetime',
     ];
 
     public function getActivitylogOptions(): LogOptions
@@ -142,6 +156,11 @@ class PilgrimEnrollment extends Model
     public function kloterRef(): BelongsTo
     {
         return $this->belongsTo(Kloter::class, 'kloter_id');
+    }
+
+    public function businessClassCompanionFor(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'business_class_companion_for_id');
     }
 
     public function operationalTags(): BelongsToMany

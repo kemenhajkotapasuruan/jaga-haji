@@ -45,8 +45,8 @@
       menuPath: ['INFORMASI', 'INFORMASI PELUNASAN HAJI REGULER', 'INFORMASI ISTITHAAH KESEHATAN'],
       titleMatchers: ['INFORMASI ISTITHAAH KESEHATAN'],
       actionButtons: ['Tampilkan'],
-      exportButtons: ['Export Ke Excel', 'Export to xls'],
-      hasExport: false,
+      exportButtons: ['Export Ke Excel', 'Export to xls', 'Export Excel'],
+      hasExport: true,
     },
     mutasi_prov: {
       key: 'mutasi_prov',
@@ -932,21 +932,69 @@
     return { widget, headerRows, headersFlat, empty: isWidgetEmpty(widget) };
   }
 
-  function findNextPageButton(widget) {
+  function findPagingContainer(widget) {
     const doc = widget.ownerDocument || document;
-    const roots = [widget, widget.parentElement, doc.body].filter(Boolean);
+    const roots = [widget, widget.parentElement, widget.parentElement?.parentElement, doc.body].filter(Boolean);
     for (const root of roots) {
-      const nextBtn = root.querySelector('.z-paging-next, .z-paging-os-cnt .z-paging-next, button[name*="next"]');
-      if (!nextBtn || !isVisible(nextBtn)) continue;
-      const disabled =
-        nextBtn.disabled ||
-        nextBtn.classList.contains('z-paging-disabled') ||
-        nextBtn.getAttribute('disabled') !== null ||
-        nextBtn.closest('.z-paging-disabled');
-      if (!disabled) return nextBtn;
-      return null;
+      const paging = root.querySelector('.z-paging, .z-paging-os');
+      if (paging && isVisible(paging)) return paging;
     }
     return null;
+  }
+
+  function getPagingState(widget) {
+    const paging = findPagingContainer(widget);
+    if (!paging) return null;
+
+    const inp = paging.querySelector('input.z-paging-inp, input.z-paging-input, input[type="text"]');
+    const current = inp ? parseInt(String(inp.value || '').replace(/\D+/g, ''), 10) : NaN;
+
+    let total = NaN;
+    const textEls = paging.querySelectorAll('.z-paging-text, span');
+    for (const el of textEls) {
+      const m = String(el.innerText || '').match(/\/\s*(\d+)/);
+      if (m && m[1]) {
+        total = parseInt(m[1], 10);
+        break;
+      }
+    }
+    if (Number.isNaN(total)) {
+      const m = String(paging.innerText || '').match(/\/\s*(\d+)/);
+      if (m && m[1]) total = parseInt(m[1], 10);
+    }
+
+    return {
+      paging,
+      current: Number.isNaN(current) ? null : current,
+      total: Number.isNaN(total) ? null : total,
+    };
+  }
+
+  function isPagingButtonDisabled(btn) {
+    if (!btn) return true;
+    if (btn.disabled || btn.getAttribute('disabled') !== null || btn.getAttribute('aria-disabled') === 'true') {
+      return true;
+    }
+    let cur = btn;
+    for (let depth = 0; depth < 5 && cur; depth++) {
+      const cls = String(cur.className || '');
+      if (/disd|disabled/i.test(cls)) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  function findNextPageButton(widget) {
+    const state = getPagingState(widget);
+    if (state && state.current !== null && state.total !== null && state.current >= state.total) {
+      return null;
+    }
+
+    const container = state?.paging || widget.parentElement || widget;
+    const nextBtn = container.querySelector('.z-paging-next, button[name*="next"]');
+    if (!nextBtn || !isVisible(nextBtn)) return null;
+    if (isPagingButtonDisabled(nextBtn)) return null;
+    return nextBtn;
   }
 
   async function scrapeAllPagesFromTable(logFn) {
@@ -976,16 +1024,29 @@
       return added;
     };
 
+    // If table is currently on page > 1, jump back to page 1 first so no rows are missed
+    const initialPaging = getPagingState(widget);
+    if (initialPaging && initialPaging.current && initialPaging.current > 1) {
+      const firstBtn = initialPaging.paging.querySelector('.z-paging-first');
+      if (firstBtn && isVisible(firstBtn) && !isPagingButtonDisabled(firstBtn)) {
+        firstBtn.click();
+        await sleep(300);
+        await waitForZkIdle(10000, 350);
+      }
+    }
+
     let pageNum = 1;
-    const maxPages = 150;
+    const maxPages = 100;
 
     while (pageNum <= maxPages) {
       checkCancelled();
       collectCurrentView();
 
       const body = widget.querySelector('.z-listbox-body, .z-grid-body');
-      const nextBtnBeforeScroll = findNextPageButton(widget);
-      if (body && !nextBtnBeforeScroll && body.scrollHeight > body.clientHeight + 30) {
+      const pagingBefore = getPagingState(widget);
+      const nextBtn = findNextPageButton(widget);
+
+      if (body && !pagingBefore && !nextBtn && body.scrollHeight > body.clientHeight + 30) {
         const step = Math.max(200, Math.floor(body.clientHeight * 0.8));
         body.scrollTop = 0;
         await sleep(150);
@@ -1004,22 +1065,35 @@
         break;
       }
 
-      const nextBtn = findNextPageButton(widget);
       if (!nextBtn) break;
 
+      const prevPage = pagingBefore?.current ?? pageNum;
       const prevFirst = extractVisibleDataRows(widget)[0]?.values.join('||') || '';
+      const totalLabel = pagingBefore?.total ? `/${pagingBefore.total}` : '';
       pageNum++;
-      if (logFn) logFn(`Membaca halaman ${pageNum} (${allDataRows.length} baris sejauh ini)...`);
-      smartClick(nextBtn);
-      await sleep(250);
+      if (logFn) logFn(`Membaca halaman ${pageNum}${totalLabel} (${allDataRows.length} baris sejauh ini)...`);
+
+      // Single native click to avoid double-advancing ZK paging widgets
+      nextBtn.click();
+      await sleep(300);
       await waitForZkIdle(15000, 350);
 
+      let flipped = false;
       let waited = 0;
       while (waited < 4000) {
+        const curPage = getPagingState(widget)?.current;
         const curFirst = extractVisibleDataRows(widget)[0]?.values.join('||') || '';
-        if (curFirst && curFirst !== prevFirst) break;
+        if ((curPage && curPage !== prevPage) || (curFirst && curFirst !== prevFirst)) {
+          flipped = true;
+          break;
+        }
         await sleep(200);
         waited += 200;
+      }
+
+      if (!flipped) {
+        // Page did not advance (already at last page) -> stop cleanly
+        break;
       }
     }
 
@@ -1259,6 +1333,8 @@
 
     logFn(`Istithaah: mendeteksi ${combos.length} kombinasi dropdown (${cadList.length} Cadangan × ${istList.length} Istithaah).`);
 
+    const useExport = settings.extractMode !== 'table';
+    const uploadedBatches = [];
     let finalHeaderRows = null;
     const mergedByPorsi = new Map();
     const extraNoPorsiRows = [];
@@ -1277,6 +1353,43 @@
       }
 
       await clickActionAndWait(mod, () => {});
+
+      const tableInfo = inspectMainTable();
+      if (tableInfo && tableInfo.empty) {
+        logFn(`  ↳ Kosong (0 baris), dilewati.`, 'warn');
+        continue;
+      }
+
+      // Preferred fast path: capture Export Ke Excel directly (contains 100% of all pages!)
+      if (useExport) {
+        const exportBtn = findButtonInContent(mod.exportButtons || ['Export Ke Excel', 'Export to xls']);
+        if (exportBtn) {
+          try {
+            const safeCombo = comboLabel.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60);
+            const res = await extractAndUploadCurrentScreen(
+              mod,
+              {
+                ...options,
+                runMitigation: false,
+                customFileName: `SISKOHAT_ISTITHAAH_${safeCombo}.xls`,
+              },
+              logFn
+            );
+            if (res.batch) {
+              uploadedBatches.push(res.batch);
+              logFn(
+                `  ↳ Terimport via ${res.via || 'XLS'}: ${res.batch.total_rows} baris (update ${res.batch.updated_rows}).`,
+                'ok'
+              );
+            }
+            continue;
+          } catch (expErr) {
+            logFn(`  ↳ Export XLS gagal (${expErr.message}), fallback ke baca tabel...`, 'warn');
+          }
+        }
+      }
+
+      // Fallback: scrape all pages from table
       const { headerRows, dataRows } = await scrapeAllPagesFromTable(logFn);
       if (!finalHeaderRows && headerRows.length > 0) {
         finalHeaderRows = headerRows;
@@ -1296,27 +1409,34 @@
           extraNoPorsiRows.push(row);
         }
       }
-      logFn(`  ↳ +${dataRows.length} baris (total unik: ${mergedByPorsi.size})`, 'ok');
+      logFn(`  ↳ +${dataRows.length} baris (total tabel unik: ${mergedByPorsi.size})`, 'ok');
     }
 
     const allRows = [...mergedByPorsi.values(), ...extraNoPorsiRows];
-    if (!finalHeaderRows || allRows.length === 0) {
+    if (finalHeaderRows && allRows.length > 0) {
+      logFn(`Mengirim ${allRows.length} baris Istithaah gabungan ke Mitigasi...`);
+      const res = await sendBg({
+        type: 'MITIGASI_IMPORT_ROWS',
+        sourceType: 'ISTITHAAH',
+        sheetName: 'ISTITHAAH KESEHATAN',
+        fileName: `SISKOHAT_ISTITHAAH_ALL_${new Date().toISOString().slice(0, 10)}`,
+        rows: [...finalHeaderRows, ...allRows],
+        dryRun: Boolean(options.dryRun),
+        runMitigation: false,
+      });
+      if (res.data?.batch) uploadedBatches.push(res.data.batch);
+    }
+
+    if (uploadedBatches.length === 0) {
       logFn('Istithaah: Tidak ada data ditemukan di semua kombinasi dropdown.', 'warn');
       return aggregateBatches(mod, []);
     }
 
-    logFn(`Mengirim ${allRows.length} baris Istithaah gabungan ke Mitigasi...`);
-    const res = await sendBg({
-      type: 'MITIGASI_IMPORT_ROWS',
-      sourceType: 'ISTITHAAH',
-      sheetName: 'ISTITHAAH KESEHATAN',
-      fileName: `SISKOHAT_ISTITHAAH_ALL_${new Date().toISOString().slice(0, 10)}`,
-      rows: [...finalHeaderRows, ...allRows],
-      dryRun: Boolean(options.dryRun),
-      runMitigation: Boolean(options.runMitigation),
-    });
+    if (!options.dryRun && options.runMitigation) {
+      await sendBg({ type: 'MITIGASI_RUN_MITIGATION' });
+    }
 
-    return aggregateBatches(mod, res.data?.batch ? [res.data.batch] : []);
+    return aggregateBatches(mod, uploadedBatches);
   }
 
   async function runStandardFlow(mod, options, logFn) {

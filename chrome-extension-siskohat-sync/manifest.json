@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SISKOHAT → Mitigasi Sync",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Ambil data Pelunasan, Monitoring Dokumen, Istithaah, Mutasi, dan Penggabungan dari SISKOHAT Gen.2 lalu import otomatis ke JAGA HAJI / Mitigasi.",
   "permissions": [
     "storage"

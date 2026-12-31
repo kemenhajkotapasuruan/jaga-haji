@@ -12,6 +12,7 @@ use App\Exports\RegionRecapExport;
 use App\Models\Kloter;
 use App\Models\MahramMerger;
 use App\Models\PilgrimMutation;
+use App\Services\Kloter\PramanifestService;
 use App\Services\Reports\ReportDataService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -136,21 +137,29 @@ class ReportExportController extends Controller
         abort_unless(auth()->user()?->canViewMasterData(), 403);
 
         $enrollments = $kloter->enrollments()
-            ->with(['pilgrim.district', 'kbihu', 'healthRecord', 'document', 'operationalTags'])
-            ->orderByRaw('CAST(COALESCE(rombongan, 999) AS UNSIGNED), CAST(COALESCE(regu, 999) AS UNSIGNED)')
+            ->with(['pilgrim.district', 'pilgrim.subdistrict', 'pilgrim.familyGroup', 'kbihu', 'healthRecord', 'payment', 'document', 'operationalTags', 'businessClassCompanionFor.pilgrim'])
+            ->orderByRaw('COALESCE(kafilah, 99), CAST(COALESCE(rombongan, 999) AS UNSIGNED), CASE WHEN kloter_role = "KAROM" THEN 0 ELSE 1 END, CAST(COALESCE(regu, 999) AS UNSIGNED), CASE WHEN kloter_role = "KARU" THEN 0 ELSE 1 END, COALESCE(seat_order, 9999)')
             ->get();
 
-        $filename = 'manifest-kloter-' . strtolower($kloter->code) . '-' . now()->format('Ymd');
+        $report = app(PramanifestService::class)->buildComplianceReport($kloter);
+        $replacements = $kloter->replacements()
+            ->with(['replacedEnrollment.pilgrim', 'replacementEnrollment.pilgrim', 'processor'])
+            ->orderByDesc('replaced_at')
+            ->get();
+
+        $filename = 'pramanifest-se3-' . strtolower($kloter->code) . '-' . now()->format('Ymd');
 
         if ($format === 'excel') {
-            return Excel::download(new KloterManifestExport($kloter, $enrollments), "{$filename}.xlsx");
+            return Excel::download(new KloterManifestExport($kloter, $enrollments, $report, $replacements), "{$filename}.xlsx");
         }
 
         return Pdf::loadView('reports.pdf.kloter-manifest', [
-            'title' => "Manifest Keberangkatan & Logistik Kloter {$kloter->code}",
+            'title' => "Pramanifest Kloter {$kloter->code} (SE-3/PL/2026)",
             'season' => $kloter->hajjSeason,
             'kloter' => $kloter,
             'enrollments' => $enrollments,
+            'report' => $report,
+            'replacements' => $replacements,
             'printedBy' => auth()->user()?->name ?? 'Sistem',
             'printedAt' => now()->format('d/m/Y H:i'),
         ])->setPaper('a4', 'landscape')->download("{$filename}.pdf");
