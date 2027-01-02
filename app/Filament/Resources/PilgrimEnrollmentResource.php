@@ -441,17 +441,19 @@ class PilgrimEnrollmentResource extends Resource
                                         ->columnSpanFull()
                                         ->schema([
                                             Forms\Components\Select::make('dam_status')
-                                                ->label('Status Pembayaran DAM')
+                                                ->label('Status Konfirmasi / Pembayaran DAM')
                                                 ->options([
-                                                    'BELUM' => 'Belum Bayar DAM',
-                                                    'SUDAH' => 'Sudah Bayar DAM',
+                                                    'BELUM' => 'Belum Tercatat DAM',
+                                                    'SUDAH' => 'Sudah Bayar / Konfirmasi DAM',
                                                 ])
                                                 ->default('BELUM'),
                                             Forms\Components\DatePicker::make('dam_paid_at')
-                                                ->label('Tanggal Setor DAM'),
+                                                ->label('Tanggal Setor / Konfirmasi DAM'),
                                             Forms\Components\TextInput::make('dam_type')
-                                                ->label('Tipe / Lembaga Penyalur DAM')
-                                                ->placeholder('Misal: DAM LUAR NEGERI / BAZNAS / LAZISMU'),
+                                                ->label('Tipe / Pilihan / Lembaga DAM')
+                                                ->datalist(PilgrimPayment::damTypeSuggestions())
+                                                ->placeholder('Misal: LUAR NEGERI / BAZNAS / LAZISMU / PUASA / HAJI IFRAD')
+                                                ->helperText('Pilihan SISKOHAT mencakup Luar Negeri, Dalam Negeri (BAZNAS/LAZ), PUASA, dan HAJI IFRAD.'),
                                             Forms\Components\TextInput::make('dam_confirm_code')
                                                 ->label('Kode Konfirmasi DAM'),
                                             Forms\Components\TextInput::make('dam_bank_name')
@@ -591,19 +593,40 @@ class PilgrimEnrollmentResource extends Resource
                     ->label('DAM')
                     ->badge()
                     ->default('BELUM')
-                    ->formatStateUsing(fn (?string $state) => $state === 'SUDAH' ? 'Sudah DAM' : 'Belum')
-                    ->color(fn (?string $state) => $state === 'SUDAH' ? 'success' : 'gray')
+                    ->formatStateUsing(function (?string $state, PilgrimEnrollment $record): string {
+                        if ($state !== 'SUDAH') {
+                            return 'Belum';
+                        }
+
+                        return match (PilgrimPayment::classifyDamType($record->payment?->dam_type)) {
+                            PilgrimPayment::DAM_CATEGORY_PUASA => 'Puasa',
+                            PilgrimPayment::DAM_CATEGORY_HAJI_IFRAD => 'Haji Ifrad',
+                            default => 'Sudah DAM',
+                        };
+                    })
+                    ->color(function (?string $state, PilgrimEnrollment $record): string {
+                        if ($state !== 'SUDAH') {
+                            return 'gray';
+                        }
+
+                        return match (PilgrimPayment::classifyDamType($record->payment?->dam_type)) {
+                            PilgrimPayment::DAM_CATEGORY_PUASA => 'info',
+                            PilgrimPayment::DAM_CATEGORY_HAJI_IFRAD => 'primary',
+                            default => 'success',
+                        };
+                    })
                     ->description(function (PilgrimEnrollment $r): ?string {
                         if ($r->payment?->dam_status !== 'SUDAH') {
                             return null;
                         }
-                        $type = trim((string) ($r->payment?->dam_type ?? ''));
-                        if ($type === '') {
-                            return $r->payment?->dam_paid_at?->format('d/m/Y');
+                        $category = PilgrimPayment::classifyDamType($r->payment?->dam_type);
+                        if (in_array($category, [PilgrimPayment::DAM_CATEGORY_PUASA, PilgrimPayment::DAM_CATEGORY_HAJI_IFRAD], true)) {
+                            return $r->payment?->dam_paid_at?->format('d/m/Y')
+                                ?? ($category === PilgrimPayment::DAM_CATEGORY_PUASA ? 'Pengganti DAM' : 'Bebas DAM');
                         }
-                        $short = str_ireplace(['DAM DALAM NEGERI - ', 'DAM LUAR NEGERI'], ['', 'Luar Negeri'], $type);
+                        $short = PilgrimPayment::shortDamType($r->payment?->dam_type);
 
-                        return mb_strimwidth($short, 0, 22, '…');
+                        return $short !== '' ? $short : $r->payment?->dam_paid_at?->format('d/m/Y');
                     })
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('document.verification_status')
@@ -740,8 +763,8 @@ class PilgrimEnrollmentResource extends Resource
                 Tables\Filters\SelectFilter::make('dam_status')
                     ->label('Status DAM')
                     ->options([
-                        'SUDAH' => 'Sudah Bayar DAM',
-                        'BELUM' => 'Belum Bayar DAM',
+                        'SUDAH' => 'Sudah Bayar / Konfirmasi DAM',
+                        'BELUM' => 'Belum Tercatat DAM',
                     ])
                     ->query(function (Builder $query, array $data): Builder {
                         $value = $data['value'] ?? null;
@@ -757,8 +780,19 @@ class PilgrimEnrollmentResource extends Resource
 
                         return $query->whereHas('payment', fn (Builder $p) => $p->where('dam_status', 'SUDAH'));
                     }),
+                Tables\Filters\SelectFilter::make('dam_category')
+                    ->label('Kategori Pilihan DAM')
+                    ->options(PilgrimPayment::damCategoryOptions())
+                    ->multiple()
+                    ->query(function (Builder $query, array $data): Builder {
+                        $values = array_values(array_filter($data['values'] ?? [], fn ($v) => filled($v)));
+
+                        return $values !== []
+                            ? $query->whereHas('payment', fn (Builder $p) => PilgrimPayment::applyDamCategoriesFilter($p, $values))
+                            : $query;
+                    }),
                 Tables\Filters\SelectFilter::make('dam_type')
-                    ->label('Tipe / Lembaga DAM')
+                    ->label('Tipe / Lembaga DAM (Detail)')
                     ->options(fn () => PilgrimPayment::query()
                         ->whereNotNull('dam_type')
                         ->where('dam_type', '!=', '')

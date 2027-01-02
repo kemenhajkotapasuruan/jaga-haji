@@ -629,7 +629,7 @@
                             </span>
                         </div>
                         <p class="text-xs text-stone-600 mt-0.5" data-stat-sub="dam">
-                            {{ $stats['pct_dam'] }}% dari jamaah Lunas BIPIH &bull; Luar Negeri: {{ number_format($stats['dam_luar_negeri']) }} &bull; Dalam Negeri (BAZNAS/LAZ): {{ number_format($stats['dam_dalam_negeri']) }}
+                            {{ $stats['pct_dam'] }}% dari jamaah Lunas BIPIH &bull; Luar Negeri: {{ number_format($stats['dam_luar_negeri']) }} &bull; Dalam Negeri (BAZNAS/LAZ): {{ number_format($stats['dam_dalam_negeri']) }} &bull; Puasa: {{ number_format($stats['dam_puasa'] ?? 0) }} &bull; Haji Ifrad: {{ number_format($stats['dam_haji_ifrad'] ?? 0) }}
                         </p>
                     </div>
                 </div>
@@ -1107,7 +1107,7 @@
                     const subR = document.querySelector('[data-stat-sub="ready"]');
                     if (subR) subR.textContent = `${s.pct_ready}% tuntas seluruh syarat haji`;
                     const subD = document.querySelector('[data-stat-sub="dam"]');
-                    if (subD) subD.textContent = `${s.pct_dam}% dari jamaah Lunas BIPIH • Luar Negeri: ${fmtNum(s.dam_luar_negeri)} • Dalam Negeri (BAZNAS/LAZ): ${fmtNum(s.dam_dalam_negeri)}`;
+                    if (subD) subD.textContent = `${s.pct_dam}% dari jamaah Lunas BIPIH • Luar Negeri: ${fmtNum(s.dam_luar_negeri)} • Dalam Negeri (BAZNAS/LAZ): ${fmtNum(s.dam_dalam_negeri)} • Puasa: ${fmtNum(s.dam_puasa || 0)} • Haji Ifrad: ${fmtNum(s.dam_haji_ifrad || 0)}`;
 
                     if (payload.quotaTabs) {
                         document.querySelectorAll('[data-tab-count]').forEach((el) => {

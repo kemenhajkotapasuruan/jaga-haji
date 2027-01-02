@@ -106,6 +106,14 @@ class DamPaymentImport extends BaseSheetImport
             }
             if ($damType !== null) {
                 $payload['dam_type'] = mb_substr($damType, 0, 120);
+                // Pilihan non-tunai (PUASA / HAJI IFRAD) di SISKOHAT mengirim "null" pada kolom Bank & LAZ;
+                // pastikan nilai lama tidak tersisa jika jamaah sebelumnya tercatat di jalur lain.
+                $damCategory = PilgrimPayment::classifyDamType($damType);
+                if (in_array($damCategory, [PilgrimPayment::DAM_CATEGORY_PUASA, PilgrimPayment::DAM_CATEGORY_HAJI_IFRAD], true)) {
+                    $payload['dam_bank_name'] = null;
+                    $payload['dam_handed_to_laz_at'] = null;
+                    $payload['dam_distributed_by_laz_at'] = null;
+                }
             }
             if ($bankDam !== null) {
                 $payload['dam_bank_name'] = mb_substr($bankDam, 0, 100);

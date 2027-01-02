@@ -179,8 +179,8 @@ class MitigationEngineService
         ) {
             $triggered['MIT-DAM-01'] = $this->ruleMeta(
                 'MIT-DAM-01', 'PELUNASAN', 'HIGH',
-                'Sudah Lunas BPIH Namun Belum Membayar DAM',
-                'Jamaah sudah melunasi BPIH namun belum tercatat membayar DAM di SISKOHAT. Mohon koordinasi dengan jamaah / KBIHU untuk penyelesaian pembayaran DAM melalui bank / lembaga resmi.'
+                'Sudah Lunas BPIH Namun Belum Tercatat DAM',
+                'Jamaah sudah melunasi BPIH namun belum tercatat pembayaran atau konfirmasi pilihan DAM (Luar Negeri, Dalam Negeri/BAZNAS/LAZ, Puasa, atau Haji Ifrad) di SISKOHAT. Mohon koordinasi dengan jamaah / KBIHU.'
             );
         }
 

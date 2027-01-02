@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Models\HajjSeason;
+use App\Models\PilgrimPayment;
 use App\Services\Dashboard\ReadinessAnalyticsService;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\StatsOverviewWidget as BaseWidget;
@@ -34,6 +35,10 @@ class ReadinessStatsOverview extends BaseWidget
         $joined = $analytics->baseJoinedQuery($filters);
         $notOut = ReadinessAnalyticsService::NOT_MUTATED_OUT_SQL;
         $activeNonTunda = ReadinessAnalyticsService::ACTIVE_NON_TUNDA_SQL;
+        $damLnSql = PilgrimPayment::DAM_LUAR_NEGERI_SQL;
+        $damDnSql = PilgrimPayment::DAM_DALAM_NEGERI_SQL;
+        $damPuasaSql = PilgrimPayment::DAM_PUASA_SQL;
+        $damIfradSql = PilgrimPayment::DAM_HAJI_IFRAD_SQL;
 
         $row = (clone $joined)->selectRaw("
             SUM(CASE WHEN {$notOut} THEN 1 ELSE 0 END) AS total_active,
@@ -49,8 +54,10 @@ class ReadinessStatsOverview extends BaseWidget
             SUM(CASE WHEN NOT ({$notOut}) AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_mut_out,
             SUM(CASE WHEN {$notOut} AND e.departure_status IN ('TUNDA', 'BATAL', 'WAFAT') AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_tunda_batal,
             SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' THEN 1 ELSE 0 END) AS dam_sudah,
-            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND UPPER(COALESCE(pay.dam_type, '')) LIKE '%LUAR%' THEN 1 ELSE 0 END) AS dam_luar_negeri,
-            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND (pay.dam_type IS NULL OR UPPER(pay.dam_type) NOT LIKE '%LUAR%') THEN 1 ELSE 0 END) AS dam_dalam_negeri,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND {$damLnSql} THEN 1 ELSE 0 END) AS dam_luar_negeri,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND {$damDnSql} THEN 1 ELSE 0 END) AS dam_dalam_negeri,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND {$damPuasaSql} THEN 1 ELSE 0 END) AS dam_puasa,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND {$damIfradSql} THEN 1 ELSE 0 END) AS dam_haji_ifrad,
             SUM(CASE WHEN {$notOut} AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_terkumpul,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_berangkat,
             SUM(CASE WHEN {$notOut} AND d.verification_status = 'TERIMA' AND d.biovisa_status = 'SUDAH' THEN 1 ELSE 0 END) AS visa_terima,
@@ -78,6 +85,8 @@ class ReadinessStatsOverview extends BaseWidget
         $damSudah = (int) ($row->dam_sudah ?? 0);
         $damLuarNegeri = (int) ($row->dam_luar_negeri ?? 0);
         $damDalamNegeri = (int) ($row->dam_dalam_negeri ?? 0);
+        $damPuasa = (int) ($row->dam_puasa ?? 0);
+        $damHajiIfrad = (int) ($row->dam_haji_ifrad ?? 0);
         $pasporTerkumpul = (int) ($row->paspor_terkumpul ?? 0);
         $pasporBerangkatTerkumpul = (int) ($row->paspor_berangkat ?? 0);
         $pasporBelumBerangkat = max(0, $berangkat - $pasporBerangkatTerkumpul);
@@ -174,8 +183,8 @@ class ReadinessStatsOverview extends BaseWidget
                 ]))
                 ->extraAttributes($cardClickAttrs),
 
-            Stat::make('Sudah Bayar DAM', number_format($damSudah))
-                ->description("{$pctDam}% dari Lunas • LN: {$damLuarNegeri} | Dalam Negeri: {$damDalamNegeri}")
+            Stat::make('Sudah Bayar / Konfirmasi DAM', number_format($damSudah))
+                ->description("{$pctDam}% dari Lunas • LN: {$damLuarNegeri} • DN: {$damDalamNegeri} • Puasa: {$damPuasa} • Ifrad: {$damHajiIfrad}")
                 ->descriptionIcon('heroicon-m-check-badge')
                 ->color($damSudah > 0 ? 'success' : 'gray')
                 ->url($analytics->monitoringUrl($filters, [

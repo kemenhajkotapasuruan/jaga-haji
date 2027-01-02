@@ -579,10 +579,29 @@
                 @php
                     $damPaid = $enrollment->payment?->dam_status === 'SUDAH';
                     $damType = $enrollment->payment?->dam_type;
+                    $damCategory = $damPaid ? \App\Models\PilgrimPayment::classifyDamType($damType) : null;
                     $damPaidAtText = $enrollment->payment?->dam_paid_at
                         ? \App\Models\HajjSeason::formatDateLong($enrollment->payment->dam_paid_at)
                         : null;
                     $damConfirmCode = $enrollment->payment?->dam_confirm_code;
+                    $damTitleLabel = match ($damCategory) {
+                        \App\Models\PilgrimPayment::DAM_CATEGORY_PUASA => 'Puasa (Pengganti DAM)',
+                        \App\Models\PilgrimPayment::DAM_CATEGORY_HAJI_IFRAD => 'Haji Ifrad',
+                        default => 'Sudah Bayar',
+                    };
+                    $damBadgeText = match ($damCategory) {
+                        \App\Models\PilgrimPayment::DAM_CATEGORY_PUASA => '✓ DAM PUASA',
+                        \App\Models\PilgrimPayment::DAM_CATEGORY_HAJI_IFRAD => '✓ HAJI IFRAD',
+                        default => '✓ DAM LUNAS',
+                    };
+                    $damDetailPrefix = match ($damCategory) {
+                        \App\Models\PilgrimPayment::DAM_CATEGORY_PUASA => 'Tercatat memilih Puasa (3 hari di Tanah Suci & 7 hari di Tanah Air)',
+                        \App\Models\PilgrimPayment::DAM_CATEGORY_HAJI_IFRAD => "Tercatat memilih Haji Ifrad (tidak wajib DAM Tamattu')",
+                        default => $damType ?: 'Tercatat di SISKOHAT',
+                    };
+                    $damDateLabel = in_array($damCategory, [\App\Models\PilgrimPayment::DAM_CATEGORY_PUASA, \App\Models\PilgrimPayment::DAM_CATEGORY_HAJI_IFRAD], true)
+                        ? 'Tgl. Konfirmasi'
+                        : 'Tgl. Setor';
                 @endphp
 
                 <div class="cartoon-step-card p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm {{ $damPaid ? 'bg-gradient-to-r from-[#edf9f2] via-white to-[#fff9eb] border-[#0f6938]/30 text-[#14532d]' : 'bg-stone-50 border-stone-200 text-stone-700' }}">
@@ -600,26 +619,26 @@
                         </svg>
                         <div class="space-y-0.5">
                             <div class="font-bold">
-                                Pembayaran DAM:
+                                {{ in_array($damCategory, [\App\Models\PilgrimPayment::DAM_CATEGORY_PUASA, \App\Models\PilgrimPayment::DAM_CATEGORY_HAJI_IFRAD], true) ? 'Pilihan DAM:' : 'Pembayaran DAM:' }}
                                 @if ($damPaid)
-                                    <span class="text-[#0f6938]">Sudah Bayar</span>
+                                    <span class="text-[#0f6938]">{{ $damTitleLabel }}</span>
                                 @else
                                     <span class="text-stone-600">Belum Tercatat</span>
                                 @endif
                             </div>
                             @if ($damPaid)
                                 <div class="text-xs text-[#14532d]/90">
-                                    {{ $damType ?: 'Tercatat di SISKOHAT' }}{{ $damPaidAtText ? " • Tgl. Setor: {$damPaidAtText}" : '' }}{{ $damConfirmCode ? " • Kode: {$damConfirmCode}" : '' }}
+                                    {{ $damDetailPrefix }}{{ $damPaidAtText ? " • {$damDateLabel}: {$damPaidAtText}" : '' }}{{ $damConfirmCode ? " • Kode: {$damConfirmCode}" : '' }}
                                 </div>
                             @else
                                 <div class="text-xs text-stone-500">
-                                    Data setoran DAM akan muncul otomatis setelah sinkronisasi data SISKOHAT oleh petugas.
+                                    Data setoran / konfirmasi pilihan DAM (Luar Negeri, Dalam Negeri, Puasa, atau Haji Ifrad) akan muncul otomatis setelah sinkronisasi SISKOHAT.
                                 </div>
                             @endif
                         </div>
                     </div>
                     <span class="px-3 py-1 rounded-full text-[11px] font-bold {{ $damPaid ? 'bg-[#0f6938] text-white shadow-sm' : 'bg-stone-200 text-stone-600' }}">
-                        {{ $damPaid ? '✓ DAM LUNAS' : 'BELUM DAM' }}
+                        {{ $damPaid ? $damBadgeText : 'BELUM DAM' }}
                     </span>
                 </div>
 

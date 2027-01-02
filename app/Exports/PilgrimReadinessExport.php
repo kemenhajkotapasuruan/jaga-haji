@@ -3,6 +3,7 @@
 namespace App\Exports;
 
 use App\Models\PilgrimEnrollment;
+use App\Models\PilgrimPayment;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -59,6 +60,7 @@ class PilgrimReadinessExport extends DefaultValueBinder implements FromCollectio
             'Pelunasan BPIH',
             'Tgl. Lunas',
             'Status DAM',
+            'Kategori DAM',
             'Tipe DAM',
             'Tgl. Setor DAM',
             'Kode Konfirm DAM',
@@ -96,6 +98,7 @@ class PilgrimReadinessExport extends DefaultValueBinder implements FromCollectio
             $e->payment?->payment_status ?? 'BELUM_LUNAS',
             $e->payment?->paid_at?->format('d/m/Y') ?? '-',
             $e->payment?->dam_status === 'SUDAH' ? 'SUDAH' : 'BELUM',
+            $e->payment?->dam_status === 'SUDAH' ? PilgrimPayment::damCategoryLabel($e->payment?->dam_type) : '-',
             $e->payment?->dam_type ?? '-',
             $e->payment?->dam_paid_at?->format('d/m/Y') ?? '-',
             (string) ($e->payment?->dam_confirm_code ?? '-'),

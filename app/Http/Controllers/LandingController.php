@@ -8,6 +8,7 @@ use App\Models\HajjSeason;
 use App\Models\Kbihu;
 use App\Models\Kloter;
 use App\Models\MitigationRule;
+use App\Models\PilgrimPayment;
 use App\Models\Subdistrict;
 use App\Services\Dashboard\ReadinessAnalyticsService;
 use Carbon\Carbon;
@@ -82,6 +83,11 @@ class LandingController extends Controller
         $lansiaCutoff = now()->subYears(65)->toDateString();
         $activeNonTunda = ReadinessAnalyticsService::ACTIVE_NON_TUNDA_SQL;
 
+        $damLnSql = PilgrimPayment::DAM_LUAR_NEGERI_SQL;
+        $damDnSql = PilgrimPayment::DAM_DALAM_NEGERI_SQL;
+        $damPuasaSql = PilgrimPayment::DAM_PUASA_SQL;
+        $damIfradSql = PilgrimPayment::DAM_HAJI_IFRAD_SQL;
+
         // 1. Single aggregate query for ALL KPIs, Demographics, and Split Breakdown (Urut Porsi/Lansia vs Cadangan vs Penggabungan)
         $kpi = (clone $baseJoin)->selectRaw("
             SUM(CASE WHEN {$notOut} THEN 1 ELSE 0 END) AS total_active,
@@ -97,8 +103,10 @@ class LandingController extends Controller
             SUM(CASE WHEN NOT ({$notOut}) AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_mut_out,
             SUM(CASE WHEN {$notOut} AND e.departure_status IN ('TUNDA', 'BATAL', 'WAFAT') AND pay.payment_status = 'LUNAS' THEN 1 ELSE 0 END) AS lunas_tunda_batal,
             SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' THEN 1 ELSE 0 END) AS dam_sudah,
-            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND UPPER(COALESCE(pay.dam_type, '')) LIKE '%LUAR%' THEN 1 ELSE 0 END) AS dam_luar_negeri,
-            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND (pay.dam_type IS NULL OR UPPER(pay.dam_type) NOT LIKE '%LUAR%') THEN 1 ELSE 0 END) AS dam_dalam_negeri,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND {$damLnSql} THEN 1 ELSE 0 END) AS dam_luar_negeri,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND {$damDnSql} THEN 1 ELSE 0 END) AS dam_dalam_negeri,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND {$damPuasaSql} THEN 1 ELSE 0 END) AS dam_puasa,
+            SUM(CASE WHEN {$activeNonTunda} AND pay.dam_status = 'SUDAH' AND {$damIfradSql} THEN 1 ELSE 0 END) AS dam_haji_ifrad,
             SUM(CASE WHEN {$notOut} AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_terkumpul,
             SUM(CASE WHEN {$notOut} AND e.departure_status = 'BERANGKAT' AND (d.passport_status = 'SUDAH' OR d.passport_collected_at IS NOT NULL) THEN 1 ELSE 0 END) AS paspor_berangkat,
             SUM(CASE WHEN {$notOut} AND d.verification_status = 'TERIMA' AND d.biovisa_status = 'SUDAH' THEN 1 ELSE 0 END) AS visa_terima,
@@ -152,6 +160,8 @@ class LandingController extends Controller
         $damSudah = (int) ($kpi->dam_sudah ?? 0);
         $damLuarNegeri = (int) ($kpi->dam_luar_negeri ?? 0);
         $damDalamNegeri = (int) ($kpi->dam_dalam_negeri ?? 0);
+        $damPuasa = (int) ($kpi->dam_puasa ?? 0);
+        $damHajiIfrad = (int) ($kpi->dam_haji_ifrad ?? 0);
         $pasporTerkumpul = (int) ($kpi->paspor_terkumpul ?? 0);
         $pasporBerangkatTerkumpul = (int) ($kpi->paspor_berangkat ?? 0);
         $pasporBelumBerangkat = max(0, $berangkat - $pasporBerangkatTerkumpul);
@@ -569,6 +579,8 @@ class LandingController extends Controller
             'dam_sudah' => $damSudah,
             'dam_luar_negeri' => $damLuarNegeri,
             'dam_dalam_negeri' => $damDalamNegeri,
+            'dam_puasa' => $damPuasa,
+            'dam_haji_ifrad' => $damHajiIfrad,
             'pct_dam' => $pctDam,
             'paspor_terkumpul' => $pasporTerkumpul,
             'paspor_berangkat' => $pasporBerangkatTerkumpul,
